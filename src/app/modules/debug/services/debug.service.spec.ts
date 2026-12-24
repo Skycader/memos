@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 
+import { ShellService } from '../../terminal/services/shell.service';
 import { DebugService } from './debug.service';
 
 describe('DebugService', () => {
@@ -13,4 +14,40 @@ describe('DebugService', () => {
   it('should be created', () => {
     expect(service).toBeTruthy();
   });
+
+  /**
+   * The self-test of the `test` command, run by Karma. The Chrome of Karma has its own empty
+   * profile, so the IndexedDB of the user is not touched
+   */
+  it('the self-test of the terminal passes: no failed checks', async () => {
+    const shell = TestBed.inject(ShellService);
+    /** the check of the line height reads the style of the terminal element, which Karma has not */
+    const screen = document.createElement('div');
+    screen.className = 'terminal';
+    screen.style.lineHeight = 'var(--line)';
+    document.body.appendChild(screen);
+    let report: string;
+    try {
+      report = await service.selfTest({
+        capture: (line, answers) => shell.capture(line, answers),
+        complete: (buffer) => shell.complete(buffer),
+      });
+    } finally {
+      screen.remove();
+    }
+    /** a failed check with its details: they may take several lines, up to the next check */
+    const lines = report.split('\n');
+    const failed = lines
+      .map((line, at) => ({ line, at }))
+      .filter(({ line }) => line.includes('✖'))
+      .map(({ at }) => {
+        let end = at + 1;
+        while (end < lines.length && !/^(✔|✖)/.test(lines[end])) end++;
+        return lines.slice(at, end).join('\n');
+      });
+    expect(failed).toEqual([]);
+    expect(report).toContain('✔ nullify: a directory with confirm resets all cards below it and no others');
+    expect(report).toContain('✔ nullify: a card is reset at once without a question');
+    expect(report).toMatch(/\d+ passed, 0 failed/);
+  }, 120_000);
 });

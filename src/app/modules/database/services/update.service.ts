@@ -48,6 +48,41 @@ export class UpdateService {
   }
 
   /**
+   * Set the priority of a card, or take it away (undefined: the card goes by its directory again)
+   * @returns the priority as it was, undefined if there was none; undefined as a whole if there is no such card
+   */
+  public async cardPriority(
+    id: string,
+    priority: number | undefined
+  ): Promise<{ before: number | undefined } | undefined> {
+    return await db.transaction('rw', db.card, async () => {
+      const card = await db.card.get(id as any);
+      if (card === undefined) return undefined;
+      /** Dexie deletes a property that is updated to undefined */
+      await db.card.update(id as any, { priority });
+      return { before: card.priority };
+    });
+  }
+
+  /**
+   * Write the same `next` and `prev` to many cards in one transaction: all of them or none.
+   * Nothing else on the cards changes
+   * @returns how many cards were written (ids that do not exist are skipped)
+   */
+  public async cardsSchedule(
+    ids: string[],
+    schedule: { next: number; prev: number }
+  ): Promise<number> {
+    return await db.transaction('rw', db.card, async () => {
+      let written = 0;
+      for (const id of ids) {
+        written += await db.card.update(id as any, { next: schedule.next, prev: schedule.prev });
+      }
+      return written;
+    });
+  }
+
+  /**
    * Put a directory into another one (or into the root, '/'). Only its `owner` changes: everything
    * inside points at the id of the directory, so it goes along and keeps its ids.
    * Checked and written in one transaction, so nothing can change in between
@@ -116,7 +151,14 @@ export class UpdateService {
     change: (
       dir: Directory,
       cards: Card[]
-    ) => { fields: string[]; cards: Card[]; icon?: string; title?: string }
+    ) => {
+      fields: string[];
+      cards: Card[];
+      icon?: string;
+      title?: string;
+      /** a number sets the priority, null takes it away, undefined leaves it */
+      priority?: number | null;
+    }
   ): Promise<Directory | undefined> {
     return await db.transaction('rw', db.directory, db.card, async () => {
       const dir = await db.directory.get(id as any);
@@ -128,6 +170,8 @@ export class UpdateService {
       const patch: Partial<Directory> = { fields: result.fields };
       if (result.icon !== undefined) patch.icon = result.icon;
       if (result.title !== undefined) patch.title = result.title;
+      /** null becomes undefined, which Dexie writes as "no property" */
+      if (result.priority !== undefined) patch.priority = result.priority ?? undefined;
       await db.directory.update(id as any, patch);
       if (result.cards.length > 0) await db.card.bulkPut(result.cards as any);
       return { ...dir, ...patch };

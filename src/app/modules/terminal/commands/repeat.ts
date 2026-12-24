@@ -16,6 +16,7 @@ import {
 } from '../../repeat/schedule';
 import { CardView, Chip, CommandContext, TerminalCommand } from './command';
 import { cd } from './navigation';
+import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
 
 /** the commands of the mode, `/help` first; Tab completes them */
 const MODE_COMMANDS = ['/help', '/postpone', '/nullify', '/same', '/tip', '/exit'];
@@ -59,15 +60,15 @@ function viewOf(
 }
 
 /**
- * The cards due now under a directory, the most needed first
+ * The cards due now under a directory: the higher priority first, then the most needed.
+ * The priorities are inherited from the whole tree, also from the directories above `owner`
  */
 async function dueCards(ctx: CommandContext, owner: string, now: number) {
   const all = await ctx.core.cardsUnder(owner);
-  const due = all
-    .filter(({ card }) => card.next <= now)
-    .sort((a, b) => needOf(b.card, now) - needOf(a.card, now));
+  const priorities = await ctx.core.priorities();
+  const due = dueOrder(all.map(({ card, dir }) => ({ card, dir })), now, priorities);
   const soon = all.filter(({ card }) => card.next > now).map(({ card }) => card.next);
-  return { total: all.length, due, nextAt: soon.length ? Math.min(...soon) : undefined };
+  return { total: all.length, due, nextAt: soon.length ? Math.min(...soon) : undefined, priorities };
 }
 
 /** how a round of one card went */
@@ -151,6 +152,118 @@ async function askOne(
     }
   }
 }
+
+export const queue: TerminalCommand = {
+  name: 'queue',
+  aliases: ['que'],
+  group: 'repeat',
+  usage: 'queue [full|N] [path]',
+  description: 'show how many cards are due now',
+  why:
+    'Answers "how many are waiting?" without entering the repetition mode. Counts the cards ' +
+    'under the path (the current directory by default) the way ask does, and only reads: nothing is changed.',
+  examples: [
+    'queue  # due now, the total, and when the next card comes if none is due',
+    'que full  # a table of the first 10 due cards (f works too)',
+    'que 20  # the first 20 due cards',
+    'que 20 French  # the same, only under French',
+  ],
+  notes: [
+    'The order is the one of ask: the most needed first, equal need by id',
+    'Columns: id, question (the side ask would show), need (as in ask), wait (dd:hh:mm since the card became due)',
+    'An empty queue is not an error',
+  ],
+  async run(args, ctx) {
+    const { limit, path } = parseQueue(args);
+    const here = ctx.terminal.getPath();
+    const target = path !== undefined ? await ctx.terminal.resolve(here, path) : here;
+    const owner = target.at(-1)?.id ?? '/';
+    const now = Date.now();
+    const { total, due, nextAt, priorities } = await dueCards(ctx, owner, now);
+
+    const chips: Chip[] = [
+      { text: `due: ${due.length}`, kind: due.length > 0 ? 'warn' : 'dim' },
+      { text: `total: ${total}`, kind: 'plain' },
+    ];
+    if (due.length === 0 && nextAt !== undefined) {
+      chips.push({ text: `next in ${formatSpan(nextAt - now)}`, kind: 'time' });
+    }
+    ctx.chips(chips);
+
+    if (limit > 0 && due.length > 0) ctx.out(queueTable(due, limit, now, priorities));
+  },
+  async complete(partial, ctx) {
+    const words = ['full'].filter((name) => name.startsWith(partial));
+    return [...words, ...(await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx))];
+  },
+};
+
+export const nullifyCommand: TerminalCommand = {
+  name: 'nullify',
+  aliases: ['null'],
+  group: 'repeat',
+  usage: 'nullify <card id | directory>',
+  description: 'start a card or all the cards of a directory over, due at once',
+  why:
+    'Resets the schedule of a card (or of every card under a directory) as if it was made just now: ' +
+    'it is due at once. The same as /nullify inside ask, but from the terminal, for example to test a directory.',
+  examples: [
+    'null Lzad  # one card, by the id that ls shows: no questions asked',
+    'nullify French  # every card of French and below it (asks to type confirm)',
+    'null aB3x  # a directory by its id',
+  ],
+  notes: [
+    'A directory is named by its title or id, a card by its id; a title in the current directory wins, as in edit',
+    'A card is reset at once, without confirmation',
+    'A directory asks you to type confirm; anything else (or Esc) changes nothing',
+    'A directory is reset in one transaction: all its cards or none, cards outside it are not touched',
+    'Only the schedule changes: the sides stay',
+  ],
+  async run(args, ctx) {
+    const what = args.at(0);
+    if (!what || args.length !== 1) throw new Error('Usage: nullify <card id | directory> (see ids in ls)');
+
+    const here = ctx.terminal.getCDI();
+    const titled = (await ctx.core.lsdir(here, 0)).find((dir) => dir.title === what);
+    const kind = titled ? 'dir' : await ctx.core.whatIs(what, here);
+    if (kind === undefined)
+      throw new Error(`There is no card or directory "${what}" here (see ls; a card is named by its id)`);
+    const id = titled?.id ?? what;
+    const now = Date.now();
+
+    if (kind === 'card') {
+      await ctx.core.reschedule(id, nullify(now));
+      ctx.out(`Nullified card ${id}`);
+      return;
+    }
+
+    const cards = (await ctx.core.cardsUnder(id)).map(({ card }) => card.id);
+    if (cards.length === 0) {
+      ctx.out(`Nothing to nullify: no cards under ${what}`);
+      return;
+    }
+    const agreed = await ctx.confirm({
+      notes: [
+        `This starts over ${cards.length} card${cards.length === 1 ? '' : 's'} under ${what} ` +
+          'and makes them all due now; the old schedule is lost:',
+        `${await ctx.core.pathOf(id)}`,
+      ],
+      word: 'confirm',
+    });
+    if (!agreed) {
+      ctx.out('Cancelled: nothing was changed');
+      return;
+    }
+    const done = await ctx.core.rescheduleMany(cards, nullify(now));
+    ctx.out(`Nullified ${done} card${done === 1 ? '' : 's'} under ${what}`);
+  },
+  async complete(partial, ctx) {
+    const here = ctx.terminal.getCDI();
+    const dirs = await ctx.core.lsdir(here, 0);
+    const names = [...(await ctx.core.cardIds(here)), ...dirs.map((dir) => dir.id), ...dirs.map((dir) => dir.title)];
+    return names.filter((name) => name.startsWith(partial));
+  },
+};
 
 export const ask: TerminalCommand = {
   name: 'ask',

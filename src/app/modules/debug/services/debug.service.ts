@@ -1471,6 +1471,150 @@ export class DebugService {
         );
         check('edit: the help tells about next: and prev:', (await run('help edit')).out.includes('next:-1m'));
 
+        /** nullify: one card at once, a directory only after `confirm`, others stay */
+        await run('mkdir NullDir Q A');
+        const nullDir = await dirIn(root4, 'NullDir');
+        await run('cd NullDir');
+        await run('mkdir NullSub Q A');
+        const nullSub = await dirIn(nullDir, 'NullSub');
+        await this.core.touch(['n1', 'a1'], nullDir, []);
+        await this.core.touch(['n2', 'a2'], nullSub, []);
+        const nullCards = await db.card.where('owner').anyOf([nullDir, nullSub]).toArray();
+        const future = Date.now() + 60 * 60_000;
+        const park = async () => {
+          for (const card of [...nullCards, askCard])
+            await this.core.reschedule(card.id, { prev: Date.now(), next: future });
+        };
+        const dueIds = async () =>
+          (await Promise.all([...nullCards, askCard].map((card) => db.card.get(card.id as any))))
+            .filter((card) => (card as Card).next <= Date.now() + 1000)
+            .map((card) => (card as Card).id);
+
+        await park();
+        const oneNull = await run(`null ${nullCards[0].id}`);
+        check(
+          'nullify: a card is reset at once without a question, the others stay',
+          oneNull.err === '' &&
+            oneNull.out.includes(`Nullified card ${nullCards[0].id}`) &&
+            (await dueIds()).join() === nullCards[0].id,
+          oneNull.out + oneNull.err + (await dueIds()).join()
+        );
+
+        await park();
+        const noWord = await shell.capture('nullify NullSub', ['yes']);
+        check(
+          'nullify: a directory without the word confirm changes nothing',
+          noWord.out.includes('Cancelled') && (await dueIds()).length === 0,
+          noWord.out + noWord.err
+        );
+        const nullNoAnswer = await run('nullify NullSub');
+        check(
+          'nullify: a directory with no answer changes nothing',
+          (await dueIds()).length === 0 && nullNoAnswer.err === '',
+          nullNoAnswer.out + noAnswer.err
+        );
+
+        await run('cd ..');
+        const dirNull = await shell.capture('nullify NullDir', ['confirm']);
+        const reset = (await dueIds()).sort();
+        check(
+          'nullify: a directory with confirm resets all cards below it and no others',
+          dirNull.out.includes('Nullified 2 cards') &&
+            reset.join() === nullCards.map((card) => card.id).sort().join() &&
+            !reset.includes(askCard.id),
+          dirNull.out + dirNull.err + reset.join()
+        );
+        const noSuch = await run('null zzzzzzzz');
+        check('nullify: an unknown name is an error', noSuch.err.includes('There is no card or directory'), noSuch.err);
+        check(
+          'nullify: help lists it, null is its alias',
+          (await run('help')).out.includes('nullify - ') && (await run('help null')).out.includes('nullify <card id'),
+        );
+        await run('cd /');
+        await run(`cd /${TEST_TITLE}`);
+
+        /**
+         * priority: German (30) before History (20), whatever is more overdue; a nested directory
+         * inherits; a card of its own overrides; `edit priority:` and `ls` show it; `queue` and
+         * `ask` use the same order
+         */
+        await run('mkdir PrioDe Q A');
+        await run('mkdir PrioHist Q A');
+        const deId = await dirIn(root4, 'PrioDe');
+        const histId = await dirIn(root4, 'PrioHist');
+        await this.core.touch(['de1', 'ans-de1'], deId, [0]);
+        await this.core.touch(['hi1', 'ans-hi1'], histId, [0]);
+        await this.core.touch(['hi2', 'ans-hi2'], histId, [0]);
+        const deCard = (await db.card.where('owner').equals(deId).toArray())[0];
+        const histCards = await db.card.where('owner').equals(histId).toArray();
+        /** history is far more overdue than German */
+        await this.core.reschedule(deCard.id, { prev: Date.now() - 4 * 60_000, next: Date.now() - 1000 });
+        for (const card of histCards)
+          await this.core.reschedule(card.id, { prev: Date.now() - 30 * 60 * 60_000, next: Date.now() - 20 * 60 * 60_000 });
+        const noPrio = await run('queue PrioDe');
+        const flat = await shell.capture('ask', ['/exit']);
+        const setDe = await run('edit PrioDe priority:30');
+        const setHist = await run('edit PrioHist priority:20');
+        const ls30 = await run('ls d');
+        const ask1 = await shell.capture(`ask`, ['/exit']);
+        const full = await run(`queue full`);
+        const askFirst = ask1.out.indexOf('de1') >= 0 && (ask1.out.indexOf('hi1') < 0 || ask1.out.indexOf('de1') < ask1.out.indexOf('hi1'));
+        const fullLines = full.out.split('\n');
+        const rowOf = (text: string) => fullLines.findIndex((line) => line.includes(text));
+        check(
+          'priority: German (30) goes before History (20) although History is more overdue; ls shows it',
+          setDe.err === '' &&
+            setDe.out.includes('priority: inherited -> 30') &&
+            setHist.out.includes('priority: inherited -> 20') &&
+            ls30.out.includes('priority: 30') &&
+            askFirst &&
+            fullLines.some((line) => /^id\s+prio\s+question/.test(line)) &&
+            rowOf('de1') > 0 &&
+            rowOf('de1') < rowOf('hi1'),
+          setDe.out + setDe.err + '\n' + full.out + '\n' + ask1.out
+        );
+        check(
+          'priority: without priorities the old order stays (the most overdue first, no prio column)',
+          !noPrio.out.includes('prio') && flat.err === '',
+          noPrio.out + flat.err
+        );
+
+        await run('cd PrioDe');
+        await run('mkdir PrioDeSub Q A');
+        const deSub = await dirIn(deId, 'PrioDeSub');
+        await this.core.touch(['sub1', 'ans-sub1'], deSub, [0]);
+        const subCard = (await db.card.where('owner').equals(deSub).toArray())[0];
+        await this.core.reschedule(subCard.id, { prev: Date.now() - 4 * 60_000, next: Date.now() - 1000 });
+        await run('cd /');
+        await run(`cd /${TEST_TITLE}`);
+        const inherited = (await this.core.priorities()).get(deSub);
+        await run(`edit ${subCard.id} priority:5`);
+        const own = await db.card.get(subCard.id as any);
+        const full2 = await run(`queue full`);
+        const lines2 = full2.out.split('\n');
+        const at = (text: string) => lines2.findIndex((line) => line.includes(text));
+        check(
+          'priority: a nested directory inherits 30; a card with its own 5 goes after History (20)',
+          inherited === 30 && own?.priority === 5 && at('de1') < at('hi1') && at('hi1') < at('sub1'),
+          `${inherited} ${own?.priority}\n${full2.out}`
+        );
+
+        const clearCard = await run(`edit ${subCard.id} priority:`);
+        const clearDir = await run('edit PrioDe priority:default');
+        const prioBad = await run('edit PrioDe priority:high');
+        const prioTwice = await run(`edit ${deCard.id} priority:1 priority:2`);
+        check(
+          'priority: nothing after the colon or default takes it away; a word or a repeat is refused',
+          clearCard.out.includes('priority: 5 -> inherited') &&
+            clearDir.out.includes('priority: 30 -> inherited') &&
+            (await db.card.get(subCard.id as any))?.priority === undefined &&
+            (await db.directory.get(deId as any))?.priority === undefined &&
+            prioBad.err.includes('whole number') &&
+            prioTwice.err.includes('twice'),
+          clearCard.out + clearDir.out + prioBad.err + prioTwice.err
+        );
+        check('priority: the help of edit tells about it', (await run('help edit')).out.includes('priority:30'));
+
         await run('cd /');
         const helpText = (await run('help')).out;
         const missingLine = (command: (typeof COMMANDS)[number]) =>
@@ -1673,13 +1817,13 @@ export class DebugService {
               row[0] === 'card' &&
               row[2] === '1900000000000' &&
               row[3] === '1800000000000' &&
-              row[4].includes('"qfields":[2]')
+              row[5].includes('"qfields":[2]')
           ),
         `${before.length} rows`
       );
       check(
         'export: starts with the format row, no BOM',
-        exported.text.startsWith(`memos,1,${db.name},`) && !exported.text.startsWith('﻿')
+        exported.text.startsWith(`memos,2,${db.name},`) && !exported.text.startsWith('﻿')
       );
       check(
         'export: the file is named <database>-<date>.csv',
@@ -1725,7 +1869,7 @@ export class DebugService {
       );
 
       const bad: string[] = [];
-      for (const text of ['hello,world\n', 'memos,2\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n']) {
+      for (const text of ['hello,world\n', 'memos,3\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
         try {
           await this.exchange.importCsv(text);
           bad.push(JSON.stringify(text));
@@ -1734,6 +1878,64 @@ export class DebugService {
         }
       }
       check('import: refuses files that are not a Memos CSV', bad.length === 0, `accepted: ${bad.join()}`);
+
+      /**
+       * PRIORITY: it survives export and import, an old (version 1) file imports as it did,
+       * and the schema is v3
+       */
+      await this.purge(await this.findTestRoots());
+      const prioRoot = String(await this.core.mkdir('/', '🧪', TEST_TITLE, ['Front', 'Back']));
+      const prioDir = String(await this.core.mkdir(prioRoot, '📁', 'PrioDir', ['Q', 'A']));
+      await this.core.touch(['p1', 'a1'], prioDir);
+      await this.core.touch(['p2', 'a2'], prioDir);
+      const prioCards = await db.card.where('owner').equals(prioDir).toArray();
+      await db.directory.update(prioDir as any, { priority: 30 });
+      await db.card.update(prioCards[0].id as any, { priority: -4 });
+      const prioText = (await this.exchange.exportCsv()).text;
+      const prioRows = parseCsv(prioText).filter(
+        (row) => row[0] !== 'memos' && (row[1] === TEST_TITLE || row[1].startsWith(TEST_TITLE + '/'))
+      );
+      check(
+        'priority export: the cells of a directory and of a card hold it, empty when not set',
+        prioRows.some((row) => row[0] === 'dir' && row[1] === `${TEST_TITLE}/PrioDir` && row[3] === '30') &&
+          prioRows.some((row) => row[0] === 'dir' && row[1] === TEST_TITLE && row[3] === '') &&
+          prioRows.filter((row) => row[0] === 'card' && row[4] === '-4').length === 1 &&
+          prioRows.filter((row) => row[0] === 'card' && row[4] === '').length === 1,
+        JSON.stringify(prioRows.map((row) => row.slice(0, 5)))
+      );
+      const prioFile = toCsv([parseCsv(prioText)[0], ...prioRows]);
+      await this.core.removeDir(prioRoot);
+      await this.exchange.importCsv(prioFile);
+      const backRoot = (await this.findTestRoots())[0];
+      const backDir = (await this.core.lsdir(String(backRoot), 0)).find((dir) => dir.title === 'PrioDir');
+      const backCards = backDir ? await db.card.where('owner').equals(backDir.id).toArray() : [];
+      check(
+        'priority import: a directory and a card come back with their priority, the other card has none',
+        backDir?.priority === 30 &&
+          backCards.length === 2 &&
+          backCards.filter((card) => card.priority === -4).length === 1 &&
+          backCards.filter((card) => card.priority === undefined).length === 1,
+        JSON.stringify([backDir?.priority, backCards.map((card) => card.priority)])
+      );
+      await this.purge(await this.findTestRoots());
+
+      const oldFile = 'memos,1,old,2020-01-01T00:00:00.000Z\ndir,__test__,🧪,Front,Back\ncard,__test__,1,2,"{""status"":[[],[]]}",x,y\n';
+      const oldDry = await this.exchange.importCsv(oldFile);
+      const oldRoot = (await this.findTestRoots())[0];
+      const oldCard = oldRoot ? (await db.card.where('owner').equals(String(oldRoot)).toArray())[0] : undefined;
+      check(
+        'priority import: a version 1 file (no priority cells) imports as before, nothing has a priority',
+        oldDry.dirsCreated === 1 &&
+          oldDry.cardsAdded === 1 &&
+          oldCard?.contents.join() === 'x,y' &&
+          oldCard?.next === 1 &&
+          oldCard?.prev === 2 &&
+          oldCard?.priority === undefined &&
+          (await db.directory.get(String(oldRoot) as any))?.priority === undefined,
+        JSON.stringify([oldDry, oldCard])
+      );
+      await this.purge(await this.findTestRoots());
+      check('db: the schema is at version 3 or later (priority)', db.verno >= 3, `v${db.verno}`);
 
       /** the imported copy must go before the next scenario uses the same title */
       await this.purge(await this.findTestRoots());

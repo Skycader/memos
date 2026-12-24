@@ -1,4 +1,4 @@
-import { parseCardEdits, parseDirectoryEdits, parseEdits } from './edits';
+import { parseCardEdits, parseDirectoryEdits, parseEdits, parsePriority } from './edits';
 import { tokenize } from './tokenizer';
 
 describe('parseEdits', () => {
@@ -83,5 +83,38 @@ describe('parseCardEdits', () => {
     expect(() => parseCardEdits(['next:'])).toThrowError(/A moment looks like/);
     expect(() => parseCardEdits(['next:1m', 'next:2m'])).toThrowError(/twice/);
     expect(() => parseCardEdits(['prev:now', 'prev:now'])).toThrowError(/twice/);
+  });
+});
+
+describe('priority words', () => {
+  it('parsePriority reads whole numbers, also negative, and default or nothing as null', () => {
+    expect(parsePriority('30')).toBe(30);
+    expect(parsePriority('-5')).toBe(-5);
+    expect(parsePriority('0')).toBe(0);
+    expect(parsePriority('')).toBeNull();
+    expect(parsePriority('default')).toBeNull();
+  });
+
+  it('parsePriority refuses anything else', () => {
+    for (const text of ['1.5', 'high', '1e3', '+', '--1'])
+      expect(() => parsePriority(text)).toThrowError(/whole number/);
+  });
+
+  it('a card takes priority: together with sides and times', () => {
+    expect(parseCardEdits(['priority:30', '1:x', 'next:now'])).toEqual({
+      sides: [{ position: 1, value: 'x' }],
+      times: { next: 0 },
+      priority: 30,
+    });
+    expect(parseCardEdits(['priority:']).priority).toBeNull();
+    expect(parseCardEdits(['1:x']).priority).toBeUndefined();
+    expect(() => parseCardEdits(['priority:1', 'priority:2'])).toThrowError(/twice/);
+  });
+
+  it('a directory takes priority: next to icon and name', () => {
+    expect(parseDirectoryEdits(['priority:20', 'icon:x']).meta).toEqual({ priority: 20, icon: 'x' });
+    expect(parseDirectoryEdits(['priority:default']).meta).toEqual({ priority: null });
+    expect(() => parseDirectoryEdits(['priority:a'])).toThrowError(/whole number/);
+    expect(() => parseDirectoryEdits(['priority:1', 'priority:2'])).toThrowError(/twice/);
   });
 });

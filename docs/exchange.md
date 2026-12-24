@@ -15,15 +15,15 @@ in `modules/terminal/commands/data.ts`.
 
 | First cell | Row | Cells after it |
 | --- | --- | --- |
-| `memos` | format row, always first | version (`1`), database name, time of export |
-| `dir` | a directory | `path`, `icon`, then the names of the fields |
-| `card` | a card | `path` of its directory, `next`, `prev`, `spec` (JSON), then the sides |
+| `memos` | format row, always first | version (`2`), database name, time of export |
+| `dir` | a directory | `path`, `icon`, `priority`, then the names of the fields |
+| `card` | a card | `path` of its directory, `next`, `prev`, `priority`, `spec` (JSON), then the sides |
 
 ```
-memos,1,memos,2026-10-14T21:02:03.145Z
-dir,French,🇫🇷,Original,Translation
-card,French,1792011723142,1792011723142,"{""status"":[[],[]]}",Un chat,A cat
-dir,French/Verbs,📁,Q,A
+memos,2,memos,2026-10-14T21:02:03.145Z
+dir,French,🇫🇷,30,Original,Translation
+card,French,1792011723142,1792011723142,,"{""status"":[[],[]]}",Un chat,A cat
+dir,French/Verbs,📁,,Q,A
 ```
 
 - `path` is the names from the root joined with `/` (`French/Verbs`). A title can not contain `/`,
@@ -33,6 +33,9 @@ dir,French/Verbs,📁,Q,A
   of every side). It is always exported. The sides come last because their number differs from
   directory to directory, so rows of different width are normal.
 - Empty directories are kept (they have their own `dir` row).
+- `priority` is a whole number or **empty when it is not set** (the thing then goes by its directory
+  above). **Version 1** files (no `priority` cells) are still read: the cells count as empty. A file of
+  a newer version is refused.
 
 ## `export`
 

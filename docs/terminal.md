@@ -136,6 +136,44 @@ la maison
   answer with the growth of 1), `/tip`, `/help`. A wrong answer only says the percent that matches.
 - Rules and arithmetic are pure functions in `repeat/schedule.ts`, checked by Karma.
 
+### The queue (`queue`, alias `que`)
+
+`queue [full|N] [path]` only reads: how many cards are due under the path (the current directory by
+default), the total, and when the next card comes if none is due. `que full` (or `f`) lists the first
+10 due cards, `que 20` the first 20, as a table `id · question · need · wait` ending with
+`showing N of M due`. The set and the order are the ones of `ask` (`repeat/queue.ts`: `dueOrder`,
+the most needed first, equal need by id); the question is the side `ask` shows, never a random one.
+
+### Priority of directories and cards
+
+A **priority** says what is asked first, like a z-index: a whole number, **the bigger the earlier**,
+negative numbers are fine, nothing set means `0`. Set it with `edit`:
+
+```
+edit German priority:30      # a directory, by title or id
+edit History priority:20
+edit Lzad priority:50        # one card: its own priority wins over the directory's
+edit German priority:        # nothing (or `default`): inherit again
+```
+
+The priority of a card is: its own, else that of its directory, else that of the directory above it,
+and so on up to `0`. So every due card of German (30) is asked before every due card of History (20),
+and inside one priority the order is the old one: the most needed first, equal need by id. `ask` and
+`queue` share the order (`repeat/queue.ts`: `directoryPriorities`, `dueOrder`). `queue full` adds a
+`prio` column once some listed card has a priority other than 0; `ls` prints `priority: N` after
+what has one set. Stored as the optional `priority` of `Directory` and `Card` (Dexie version 3, no
+index, no upgrade needed: a missing value is "inherit"); it goes through `export` and `import`
+([exchange.md](exchange.md)).
+
+### Starting over from the terminal (`nullify`, alias `null`)
+
+`nullify <card id | directory>` is the `/nullify` of `ask` as a command: `prev = next = now`, the card
+is due at once, the sides stay. A **card** is reset without a question. A **directory** (title or id,
+a title in the current directory wins, as in `edit`) resets every card under it, at any depth, after
+you type the word `confirm`; anything else, an empty line or Esc changes nothing. The write is one
+transaction (`CoreService.rescheduleMany`): all the cards or none, cards outside the directory are not
+touched. Checked by the `test` command (`nullify:` lines).
+
 ### Setting the times of a card by hand
 
 `edit <card id> next:X prev:X` writes the two moments of a card, so a card can be made due, or

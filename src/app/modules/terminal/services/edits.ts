@@ -37,6 +37,19 @@ export function parseEdits(words: string[]): SideEdit[] {
   return edits;
 }
 
+/**
+ * `priority:30` sets the priority (a whole number, the bigger the earlier, may be negative);
+ * `priority:` and `priority:default` take it away, so the thing goes by its directory again (null)
+ * @throws Error if it is not a whole number
+ */
+export function parsePriority(text: string): number | null {
+  const value = text.trim();
+  if (value === '' || value.toLowerCase() === 'default') return null;
+  if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(Number(value)))
+    throw new Error(`Priority is a whole number like 30, -5 or 0, or default, not "${text}"`);
+  return Number(value);
+}
+
 /** a moment of a card to set, as a shift from now (0 is now) */
 export interface TimeEdits {
   next?: number;
@@ -52,10 +65,22 @@ export interface TimeEdits {
  *
  * @throws Error if a time is not now / 1m / -1m / +2h, or is given twice
  */
-export function parseCardEdits(words: string[]): { sides: SideEdit[]; times: TimeEdits } {
+export function parseCardEdits(words: string[]): {
+  sides: SideEdit[];
+  times: TimeEdits;
+  /** a number sets, null takes the priority away, undefined leaves it */
+  priority?: number | null;
+} {
   const times: TimeEdits = {};
   const sideWords: string[] = [];
+  let priority: number | null | undefined;
   for (const word of words) {
+    const given = /^priority:([\s\S]*)$/.exec(word);
+    if (given) {
+      if (priority !== undefined) throw new Error('priority: is given twice');
+      priority = parsePriority(given[1]);
+      continue;
+    }
     const match = /^(next|prev):([\s\S]*)$/.exec(word);
     if (!match) {
       sideWords.push(word);
@@ -65,7 +90,11 @@ export function parseCardEdits(words: string[]): { sides: SideEdit[]; times: Tim
     if (times[key] !== undefined) throw new Error(`${key}: is given twice`);
     times[key] = parseOffset(match[2]);
   }
-  return { sides: sideWords.length > 0 ? parseEdits(sideWords) : [], times };
+  return {
+    sides: sideWords.length > 0 ? parseEdits(sideWords) : [],
+    times,
+    ...(priority === undefined ? {} : { priority }),
+  };
 }
 
 /** the words of `edit` that are about the directory itself and not about its sides */
@@ -74,6 +103,8 @@ export interface DirMeta {
   icon?: string;
   /** the new title */
   name?: string;
+  /** a number sets the priority, null takes it away */
+  priority?: number | null;
 }
 
 /**
@@ -91,14 +122,15 @@ export function parseDirectoryEdits(words: string[]): { sides: SideEdit[]; meta:
   const meta: DirMeta = {};
   const sideWords: string[] = [];
   for (const word of words) {
-    const match = /^(icon|name):([\s\S]*)$/.exec(word);
+    const match = /^(icon|name|priority):([\s\S]*)$/.exec(word);
     if (!match) {
       sideWords.push(word);
       continue;
     }
     const key = match[1] as keyof DirMeta;
     if (meta[key] !== undefined) throw new Error(`${key}: is given twice`);
-    meta[key] = match[2];
+    if (key === 'priority') meta.priority = parsePriority(match[2]);
+    else meta[key] = match[2];
   }
   if (meta.name === '') throw new Error('The name of a directory can not be empty');
   return { sides: parseEdits(sideWords), meta };

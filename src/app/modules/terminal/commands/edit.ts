@@ -93,11 +93,15 @@ export const edit: TerminalCommand = {
     'edit French icon:  # nothing after the colon: no icon',
     'edit French name:`My French`  # rename the directory itself, the id stays',
     'edit French name:Francais icon:🇫🇷 1:Mot  # all together, in one step',
+    'edit German priority:30  # directory: studied before the ones with a smaller priority',
+    'edit Lzad priority:50  # card: its own priority, over the one of its directory',
+    'edit German priority:  # nothing after the colon (or default): inherit again',
   ],
   notes: [
     'A directory is named by its title or its id, a card by its id; ls shows them (ls c for cards, ls d for directories); Tab completes them',
     'Numbers are the sides (of a card: its values; of a directory: their names); icon: and name: are the directory itself and are not for cards; next: and prev: are for cards only',
     'Directory: icon: sets the icon, nothing after the colon takes it away; name: sets the title, which must be unique in its directory and can not contain /',
+    'priority: is for cards and directories: a whole number, the bigger the earlier it is asked (like a z-index), 0 when nothing is set anywhere; a card or directory without one takes the priority of the directory above; priority: or priority:default removes it',
     'Card: only the sides you name change; the id, the schedule and the question only marks stay',
     'Card: next: and prev: set when it may be repeated and when it was repeated last: now, 1m, -1m, +2h, 1d; the time is counted from now, not from the old value; s, m, h, d are seconds, minutes, hours, days',
     'Card: it has as many sides as its directory, edit does not add or remove them (edit the directory)',
@@ -125,7 +129,7 @@ export const edit: TerminalCommand = {
     const id = titled?.id ?? what;
 
     if (kind === 'card') {
-      const { sides, times } = parseCardEdits(words);
+      const { sides, times, priority } = parseCardEdits(words);
       const now = Date.now();
       const lines: string[] = [];
 
@@ -151,6 +155,16 @@ export const edit: TerminalCommand = {
         if (times.prev !== undefined)
           lines.push(`  prev: ${formatTime(was.prev)} -> ${formatTime(card.prev)}`);
         changed++;
+      }
+
+      if (priority !== undefined) {
+        const was = await ctx.core.setCardPriority(id, priority);
+        const shownWas = was === undefined ? 'inherited' : String(was);
+        const shownNow = priority === null ? 'inherited' : String(priority);
+        if (shownWas !== shownNow) {
+          lines.push(`  priority: ${shownWas} -> ${shownNow}`);
+          changed++;
+        }
       }
 
       ctx.out(
@@ -187,7 +201,12 @@ export const edit: TerminalCommand = {
 
     const before = await ctx.core.dir(id);
     const done = await ctx.core.editDirectory(id, edits, meta);
+    const shownPriority = (value: number | null | undefined) =>
+      value === undefined || value === null ? 'inherited' : String(value);
     const report = [
+      ...(meta.priority !== undefined && (meta.priority ?? undefined) !== before?.priority
+        ? [`  priority: ${shownPriority(before?.priority)} -> ${shownPriority(meta.priority)}`]
+        : []),
       ...(meta.name !== undefined && meta.name !== before?.title
         ? [`  name: ${show(before?.title ?? '')} -> ${show(meta.name)}`]
         : []),

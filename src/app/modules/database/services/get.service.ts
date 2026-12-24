@@ -14,6 +14,11 @@ export class GetService {
       .toArray();
   }
 
+  /** every directory of the database (the queue needs them all to inherit priorities) */
+  async allDirectories(): Promise<Directory[]> {
+    return await db.directory.toArray();
+  }
+
   async dirById(id: string) {
     console.log('DEBUG: ', 'GETTING DIR BY ID', id);
     return await db.directory

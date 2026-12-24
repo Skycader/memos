@@ -5,6 +5,7 @@ import { Card, Directory } from '../../database/services/db';
 import { Removed } from '../../database/services/remove.service';
 import { applyPlanToCard, DirChange, DirPlan, planDirectoryEdit } from '../models/directory-edit';
 import { CardSPEC } from '../models/spec.model';
+import { directoryPriorities } from '../../repeat/queue';
 
 /** how many items one page of a listing holds */
 export const PAGE_SIZE = 20;
@@ -154,6 +155,7 @@ export class CoreService {
       icon: row.icon,
       title: row.title,
       fields: row.fields,
+      ...(row.priority === undefined ? {} : { priority: row.priority }),
     }));
   }
 
@@ -346,6 +348,33 @@ export class CoreService {
   }
 
   /**
+   * The priority every directory has after the inheritance (its own, else its owner's, else 0),
+   * by the id of the directory; see repeat/queue.ts
+   */
+  public async priorities(): Promise<Map<string, number>> {
+    return directoryPriorities(await this.db.get.allDirectories());
+  }
+
+  /**
+   * Set the priority of a card, or take it away (null): the card goes by its directory again
+   * @returns the priority the card had, undefined if it had none
+   * @throws Error if there is no such card
+   */
+  public async setCardPriority(id: string, priority: number | null): Promise<number | undefined> {
+    const done = await this.db.update.cardPriority(id, priority ?? undefined);
+    if (done === undefined) throw new Error(`There is no card with the id ${id}`);
+    return done.before;
+  }
+
+  /**
+   * Give many cards the same schedule at once (all or none), for example "as new, due now"
+   * @returns how many cards were written
+   */
+  public async rescheduleMany(ids: string[], schedule: { next: number; prev: number }): Promise<number> {
+    return await this.db.update.cardsSchedule(ids, schedule);
+  }
+
+  /**
    * Whether the id is a directory, and which one
    */
   public async dir(id: string): Promise<Directory | undefined> {
@@ -389,7 +418,7 @@ export class CoreService {
   public async editDirectory(
     id: string,
     changes: DirChange[],
-    meta: { icon?: string; name?: string } = {}
+    meta: { icon?: string; name?: string; priority?: number | null } = {}
   ): Promise<DirPlan> {
     /** the new title is checked before anything is written, like the sides are */
     const current = (await this.db.get.dirById(id))[0];
@@ -404,7 +433,7 @@ export class CoreService {
         .map((card) => ({ card, next: applyPlanToCard(card, done) }))
         .filter(({ card, next }) => next !== card)
         .map(({ next }) => next);
-      return { fields: done.fields, cards: changed, icon: meta.icon, title: meta.name };
+      return { fields: done.fields, cards: changed, icon: meta.icon, title: meta.name, priority: meta.priority };
     });
     if (dir === undefined || plan === undefined)
       throw new Error(`There is no directory with the id ${id}`);

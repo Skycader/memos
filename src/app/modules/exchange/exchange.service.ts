@@ -5,7 +5,9 @@ import { parseCsv, toCsv } from './csv';
 
 /** the first cell of the first row, and the version of the layout of the file */
 const FORMAT = 'memos';
-const VERSION = '1';
+const VERSION = '2';
+/** the layouts that can be read: 1 has no priority columns */
+const READABLE = ['1', '2'];
 
 export interface ExportResult {
   text: string;
@@ -30,6 +32,9 @@ export interface ImportReport {
 /** thrown on purpose to roll back a dry run, compared by identity */
 const DRY_RUN = new Error('dry run');
 
+/** a priority as a cell: empty when it is not set */
+const show = (priority: number | undefined) => (priority === undefined ? '' : String(priority));
+
 @Injectable({
   providedIn: 'root',
 })
@@ -38,9 +43,11 @@ export class ExchangeService {
    * Export and import of the current database as one CSV file.
    * The layout is described in docs/exchange.md
    *
-   *   memos,1,<database>,<time>                                  format row
-   *   dir,<path>,<icon>,<field>,<field>,...                      a directory
-   *   card,<path>,<next>,<prev>,<spec as JSON>,<side>,<side>,... a card, with its progress
+   *   memos,2,<database>,<time>                                             format row
+   *   dir,<path>,<icon>,<priority>,<field>,<field>,...                      a directory
+   *   card,<path>,<next>,<prev>,<priority>,<spec as JSON>,<side>,<side>,... a card, with its progress
+   *
+   * <priority> is empty when it is not set (inherited). Version 1 files have no such column.
    *
    * <path> is the directory with / between names (French/Verbs). A title can not contain /,
    * so a path is never ambiguous.
@@ -81,7 +88,7 @@ export class ExchangeService {
           if (seen.has(dir.id)) continue;
           seen.add(dir.id);
           const path = parentPath ? `${parentPath}/${dir.title}` : dir.title;
-          rows.push(['dir', path, dir.icon, ...dir.fields]);
+          rows.push(['dir', path, dir.icon, show(dir.priority), ...dir.fields]);
           dirCount++;
           for (const card of cardsIn.get(dir.id) ?? []) {
             rows.push([
@@ -89,6 +96,7 @@ export class ExchangeService {
               path,
               String(card.next),
               String(card.prev),
+              show(card.priority),
               JSON.stringify(card.spec),
               ...card.contents,
             ]);
@@ -153,13 +161,25 @@ export class ExchangeService {
           return found?.id;
         };
 
-        const create = async (path: string, icon: string, fields: string[]): Promise<string> => {
+        const create = async (
+          path: string,
+          icon: string,
+          fields: string[],
+          priority?: number
+        ): Promise<string> => {
           const cut = path.lastIndexOf('/');
           const parent = cut === -1 ? '' : path.slice(0, cut);
           /** a parent that has no row of its own is created plainly */
           const owner = (await find(parent)) ?? (await create(parent, '📁', []));
           const id = await this.freeId('directory');
-          await db.directory.add({ id, owner, icon, title: path.slice(cut + 1), fields });
+          await db.directory.add({
+            id,
+            owner,
+            icon,
+            title: path.slice(cut + 1),
+            fields,
+            ...(priority === undefined ? {} : { priority }),
+          });
           known.set(path, id);
           report.dirsCreated++;
           return id;
@@ -170,13 +190,13 @@ export class ExchangeService {
 
         for (const row of rows.slice(1)) {
           if (row[0] === 'dir') {
-            const [, path, icon, ...fields] = row;
+            const [, path, icon, priority, ...fields] = row;
             if ((await find(path)) !== undefined) report.dirsMerged++;
-            else await create(path, icon, fields);
+            else await create(path, icon, fields, this.priority(priority));
             continue;
           }
 
-          const [, path, next, prev, specJson, ...contents] = row;
+          const [, path, next, prev, priority, specJson, ...contents] = row;
           if (path === '') {
             rootCards++;
             continue;
@@ -209,6 +229,7 @@ export class ExchangeService {
             brokenSpecs++;
           }
 
+          const cardPriority = this.priority(priority);
           await db.card.add({
             id: await this.freeId('card'),
             owner,
@@ -216,6 +237,7 @@ export class ExchangeService {
             next: this.number(next),
             prev: this.number(prev),
             spec,
+            ...(cardPriority === undefined ? {} : { priority: cardPriority }),
           });
           keys.get(owner)?.add(key);
           report.cardsAdded++;
@@ -260,24 +282,35 @@ export class ExchangeService {
     const head = rows[0];
     if (!head || head[0] !== FORMAT)
       throw new Error(`Not a Memos CSV file: the first row has to start with "${FORMAT}"`);
-    if (head[1] !== VERSION) throw new Error(`Unsupported version of the file: "${head[1]}"`);
+    if (!READABLE.includes(head[1])) throw new Error(`Unsupported version of the file: "${head[1]}"`);
+    /** a file of version 1 has no priority cells: the rows are widened, so the rest sees one layout */
+    const old = head[1] === '1';
 
-    rows.forEach((row, index) => {
-      if (index === 0) return;
+    const result = rows.map((row, index) => {
+      if (index === 0) return row;
       const where = `Record ${index + 1}`;
       if (row[0] === 'dir') {
-        if (row.length < 3) throw new Error(`${where}: a directory needs a path and an icon`);
+        if (row.length < (old ? 3 : 4))
+          throw new Error(`${where}: a directory needs a path, an icon${old ? '' : ' and a priority'}`);
         if (!this.pathIsValid(row[1])) throw new Error(`${where}: bad directory path "${row[1]}"`);
+        return old ? [row[0], row[1], row[2], '', ...row.slice(3)] : row;
       } else if (row[0] === 'card') {
-        if (row.length < 6)
-          throw new Error(`${where}: a card needs next, prev, spec and at least one side`);
+        if (row.length < (old ? 6 : 7))
+          throw new Error(
+            `${where}: a card needs next, prev, ${old ? '' : 'priority, '}spec and at least one side`
+          );
         if (row[1] !== '' && !this.pathIsValid(row[1]))
           throw new Error(`${where}: bad directory path "${row[1]}"`);
-      } else {
-        throw new Error(`${where}: unknown kind of record "${row[0]}"`);
+        return old ? [...row.slice(0, 4), '', ...row.slice(4)] : row;
       }
+      throw new Error(`${where}: unknown kind of record "${row[0]}"`);
     });
-    return rows;
+    return result;
+  }
+
+  /** a priority cell: empty is "not set" (also for what is not a whole number) */
+  private priority(value: string | undefined): number | undefined {
+    return value !== undefined && /^-?\d+$/.test(value.trim()) ? Number(value) : undefined;
   }
 
   private pathIsValid(path: string): boolean {
