@@ -21,6 +21,13 @@ context: |
   2->1, 2->3, 3->1, 3->2 for 3 sides; 1->2, 2->1 for 2), indexed by spec.round (default 0,
   never reset by null). Never use Math.random() for side selection. A wrong answer keeps the same
   pair; only a successful answer advances spec.round.
+  `ask random` / `ask r` is an independent auditor for cards outside the due queue (next > now,
+  not suspended): a correct answer leaves prev/next unchanged (never call succeed() there),
+  increments spec.review and spec.round but not laps; a fail is a standard fail (nullify, fails+1,
+  leech, due at once) and resets spec.review to 0; an official successful repeat (right/same in
+  ask) also resets spec.review to 0. `ask r max` ranks by interval (next - prev) desc, then
+  spec.review asc, then id. Randomness is allowed only to choose the card in plain `ask r`, never
+  to choose sides. No lastAudit timestamps, no cooldown, no second schedule.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
