@@ -15,6 +15,12 @@ context: |
   meta fields (coef, maxInterval, tip). Do NOT implement or propose SM-2, FSRS, grading curves or
   "smart" schedulers — postponed indefinitely by the owner (2026-12-24). The review log exists
   for statistics (stats) and history export, not to train a scheduler.
+  There is exactly one repetition mode: `ask` with typed answers. `ask flip` was removed by the
+  owner (2026-12-24), do not re-add flip, /show, /know, /forgot, Review.mode or the stats flip column.
+  Side selection is deterministic: all ordered pairs of askable sides in order (1->2, 1->3,
+  2->1, 2->3, 3->1, 3->2 for 3 sides; 1->2, 2->1 for 2), indexed by spec.round (default 0,
+  never reset by null). Never use Math.random() for side selection. A wrong answer keeps the same
+  pair; only a successful answer advances spec.round.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

@@ -79,7 +79,8 @@ comes with a check in `test`.
 
 ## 3. Better learning
 
-- Modes: ~~flip~~ (done: `ask flip`), ~~type the answer with a forgiving check~~ (done). To do: N attempts, choose 1 of N, a number, listening.
+- Modes: ~~flip~~ (**removed by the owner, 2026-12-24**: one mode only, `ask` with typed answers), ~~type the answer with a forgiving check~~ (done). To do: N attempts, choose 1 of N, a number, listening.
+- Side order: deterministic rotation over all ordered pairs of askable sides, stored in `spec.round` (owner decision, 2026-12-24; no random choice).
 - Directions: `original -> translation` and back as separate states of one card
   (`spec.status` already has room for it).
 - Daily limits. ~~Leeches~~ (done: 8 start-overs tag the card `leech` and put it aside), ~~`maxInterval`~~ (done).
