@@ -136,6 +136,33 @@ la maison
   answer with the growth of 1), `/tip`, `/help`. A wrong answer only says the percent that matches.
 - Rules and arithmetic are pure functions in `repeat/schedule.ts`, checked by Karma.
 
+### Listing (`ls`)
+
+`ls [d|c] [full] [page]` prints **tables** (`terminal/services/table.ts`, `listing.ts`): a block `* Directories` and a block
+`* Cards`, a table is left out when it has nothing in it. Columns are aligned by the width a monospace font gives them
+(an emoji takes two cells), a long cell is cut with `…`; there are no vertical bars, the box characters of a font leave gaps.
+
+```
+ * Directories
+
+id    name       sides                    prio
+────  ──────────  ─────────────────────  ────
+kT9p  🇫🇷 French  Original, Translation  30
+
+ * Cards
+
+id    Original  Translation  next
+────  ────────  ───────────  ──────────
+aB3x  Un chat   A cat        due
+```
+
+- Cards: `id`, a column per side named after the sides of the directory (a question only side starts with `?`), `next`
+  (`due`, or `in dd:hh:mm`). `prio` appears when a card on the page has a priority.
+- **`ls full`** (or `ls f`, `-f`) adds what a card carries besides its sides: `rest` (the planned wait), `prio`, `max`,
+  `coef`, `laps`, `fails`, `best` (the longest rest it ever had), `tags`, `tip`; `-` is a field that is not set.
+  It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter and `full`.
+- `find [-f] <text>` prints the found cards the same way, one table per directory under its path; `-f` is the full table.
+
 ### The queue (`queue`, alias `que`)
 
 `queue [full|N] [path]` only reads: how many cards are due under the path (the current directory by

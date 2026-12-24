@@ -55,6 +55,8 @@ describe('DebugService', () => {
       'meta: edit sets max, coef, tip and tags',
       'meta: /nullify is a fail',
       'meta: find #tag finds by tags',
+      'ls full: the table of cards has rest, prio',
+      'ls: directories and cards are two tables',
     ])
       expect(report).toContain('✔ ' + name);
     expect(report).toMatch(/\d+ passed, 0 failed/);

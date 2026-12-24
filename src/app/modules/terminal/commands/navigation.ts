@@ -1,4 +1,4 @@
-import { Card, Directory } from '../../database/services/db';
+import { cardTable, dirTable } from '../services/listing';
 import { TerminalCommand } from './command';
 
 export const cd: TerminalCommand = {
@@ -58,24 +58,18 @@ export const pwd: TerminalCommand = {
   },
 };
 
-const formatDir = (dir: Directory) =>
-  ` · DIR ${dir.id} ${dir.icon ? dir.icon + ' ' : ''}${dir.title} [${dir.fields}]` +
-  (dir.priority === undefined ? '' : ` priority: ${dir.priority}`);
-
-export const formatCard = (card: Card) =>
-  ` · CARD ${card.id} owned by ${card.owner} has sides [${card.contents.join()}] next: ${card.next} prev: ${card.prev} SPEC: ${JSON.stringify(card.spec)}` +
-  (card.priority === undefined ? '' : ` priority: ${card.priority}`);
-
-const LS_USAGE = 'Usage: ls [d|c] [page]';
+const LS_USAGE = 'Usage: ls [d|c] [full] [page]';
 
 /**
  * What ls was asked for. In any order:
  * · d or -d: directories, c or -c: cards, dc or -dc: both; nothing given means both
+ * · f, -f, full or -full: the full table of cards, with the meta fields and the counters
  * · a number: the page (the first one by default)
  */
-function lsOptions(args: string[]) {
+export function lsOptions(args: string[]) {
   let dirs = false;
   let cards = false;
+  let full = false;
   let page: number | undefined;
 
   for (const arg of args) {
@@ -85,6 +79,10 @@ function lsOptions(args: string[]) {
       if (page < 1) throw new Error('Pages are counted from 1');
       continue;
     }
+    if (['f', '-f', 'full', '-full'].includes(arg.toLowerCase())) {
+      full = true;
+      continue;
+    }
     const letters = arg.startsWith('-') ? arg.slice(1) : arg;
     if (!/^[dc]+$/.test(letters)) throw new Error(LS_USAGE);
     if (letters.includes('d')) dirs = true;
@@ -92,45 +90,59 @@ function lsOptions(args: string[]) {
   }
 
   if (!dirs && !cards) dirs = cards = true;
-  return { dirs, cards, page: page ?? 1 };
+  return { dirs, cards, full, page: page ?? 1 };
 }
 
 export const ls: TerminalCommand = {
   name: 'ls',
   group: 'navigation',
-  usage: 'ls [d|c] [page]',
-  description: 'list directories and cards here',
+  usage: 'ls [d|c] [full] [page]',
+  description: 'list directories and cards here, as tables',
   why:
-    'Shows what is in the current directory: directories and cards, with their ids ' +
-    '(rm needs the id of a card).',
+    'Shows what is in the current directory as two tables: directories and cards, with their ids ' +
+    '(rm and edit need the id of a card). With full the cards also show everything they carry ' +
+    'besides their sides: the rest, the priority, the meta fields and the counters.',
   examples: [
     'ls  # directories and cards',
     'ls d  # only directories (ls -d works too)',
     'ls c  # only cards (ls -c works too)',
+    'ls full  # cards with priority, max, coef, laps, fails, best, tags and tip (ls f too)',
+    'ls c f 2  # the second page of cards, in full',
     'ls 2  # the second page',
-    'ls c 3  # the third page of cards',
   ],
   notes: [
     'A page holds 20 items, directories first, then cards; the last line says which page it is',
-    'Output: DIR <id> <icon> <title> [sides] and CARD <id> ... sides [...]',
+    'Directories: id, name (icon and title), sides, and prio when one of them has a priority',
+    'Cards: id, one column per side (a question only side starts with ?), next (due, or in dd:hh:mm)',
+    'Full cards add: rest (the planned wait, dd:hh:mm), prio, max (the longest rest allowed), coef (own growth), laps (right answers), fails (rests lost down to zero), best (the longest rest it ever had), tags and tip; - is a field that is not set',
+    'Without full, prio shows only when a card on the page has a priority',
   ],
   async run(args, ctx) {
-    const { dirs, cards, page } = lsOptions(args);
-    const listing = await ctx.core.list(ctx.terminal.getCDI(), { dirs, cards }, page);
+    const { dirs, cards, full, page } = lsOptions(args);
+    const here = ctx.terminal.getCDI();
+    const listing = await ctx.core.list(here, { dirs, cards }, page);
+    const now = Date.now();
 
-    const lines = [...listing.dirs.map(formatDir), ...listing.cards.map(formatCard)];
+    const lines: string[] = [];
+    if (listing.dirs.length > 0) lines.push(...dirTable(listing.dirs, full));
+    if (listing.cards.length > 0) {
+      if (lines.length > 0) lines.push('');
+      const owner = await ctx.core.dir(here);
+      lines.push(...cardTable(listing.cards, owner?.fields ?? [], now, full));
+    }
     if (listing.pages > 1) {
       /** the hint repeats the filter, so the next page is of the same listing */
-      const filter = dirs && !cards ? 'd ' : cards && !dirs ? 'c ' : '';
+      const filter = (dirs && !cards ? 'd ' : cards && !dirs ? 'c ' : '') + (full ? 'full ' : '');
       const next =
         listing.page < listing.pages
           ? ` (ls ${filter}${listing.page + 1} for the next page)`
           : '';
+      if (lines.length > 0) lines.push('');
       lines.push(`╰─ page ${listing.page} of ${listing.pages}${next}`);
     }
     if (lines.length > 0) ctx.out(lines.join('\n'));
   },
   async complete(partial) {
-    return ['d', 'c', '-d', '-c'].filter((name) => name.startsWith(partial));
+    return ['d', 'c', 'full', '-d', '-c'].filter((name) => name.startsWith(partial));
   },
 };

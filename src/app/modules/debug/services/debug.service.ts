@@ -412,8 +412,8 @@ export class DebugService {
         const lsAll = (await run('ls')).out;
         const lsDirs = (await run('ls d')).out;
         const lsCards = (await run('ls c')).out;
-        const hasDir = (text: string) => text.includes('DIR ') && text.includes('Sub Dir');
-        const hasCard = (text: string) => text.includes('CARD ') && text.includes('[top,side]');
+        const hasDir = (text: string) => text.includes('Directories') && text.includes('Sub Dir');
+        const hasCard = (text: string) => text.includes('Cards') && /\btop\s+side\b/.test(text);
         check('ls: shows directories and cards', hasDir(lsAll) && hasCard(lsAll), lsAll);
         check(
           'ls d and ls -d: only directories',
@@ -448,8 +448,18 @@ export class DebugService {
         for (let i = 1; i <= 45; i++) await this.core.touch([`q${i}`, `a${i}`], pagesId);
         await run('cd Pages');
 
-        const count = (text: string, word: string) => (text.match(new RegExp(`${word} `, 'g')) ?? []).length;
-        const idsOf = (text: string) => [...text.matchAll(/CARD (\w+) /g)].map((match) => match[1]);
+        /** the rows of a table: the lines under its rule, up to the empty line */
+        const rowsOf = (text: string, title: string) => {
+          const lines = text.split('\n');
+          const at = lines.findIndex((line) => line === ` * ${title}`);
+          if (at < 0) return [];
+          const rows: string[] = [];
+          for (let i = at + 4; i < lines.length && lines[i] !== ''; i++) rows.push(lines[i]);
+          return rows;
+        };
+        const count = (text: string, word: string) =>
+          rowsOf(text, word === 'DIR' ? 'Directories' : 'Cards').length;
+        const idsOf = (text: string) => rowsOf(text, 'Cards').map((row) => row.split(/\s+/)[0]);
         const page1 = (await run('ls')).out;
         const page2 = (await run('ls 2')).out;
         const page3 = (await run('ls 3')).out;
@@ -546,7 +556,7 @@ export class DebugService {
         const decks = (await run('ls d')).out;
         check(
           'seed: Demo holds French (3 sides), Capitals and Math',
-          decks.includes('[Original,Transcription,Translation]') &&
+          decks.includes('Original, Transcription, Translation') &&
             decks.includes('Capitals') &&
             decks.includes('Math')
         );
@@ -558,8 +568,8 @@ export class DebugService {
           french1.includes('page 1 of 2') &&
             count(french1, 'CARD') === 20 &&
             count(french2, 'CARD') === 6 &&
-            Number(french1.includes('[le chat,/lə ʃa/,cat]')) +
-              Number(french2.includes('[le chat,/lə ʃa/,cat]')) ===
+            Number(/le chat\s+\/lə ʃa\/\s+cat/.test(french1)) +
+              Number(/le chat\s+\/lə ʃa\/\s+cat/.test(french2)) ===
               1
         );
         await run(`cd /${TEST_TITLE}`);
@@ -651,7 +661,7 @@ export class DebugService {
         const listed = (await run('ls')).out;
         check(
           'terminal: touch keeps quoted sides with spaces as single sides',
-          listed.includes('[Un chat,A cat]'),
+          /Un chat\s+A cat/.test(listed),
           listed
         );
 
@@ -1011,8 +1021,8 @@ export class DebugService {
             findWords.out === findQuoted.out &&
             findWords.out.includes('/FindA\n') &&
             findWords.out.includes('/FindA/FindDeep\n') &&
-            findWords.out.includes('[A cat,Un chat]') &&
-            findWords.out.includes('[Cat deep,UN CHAT profond]') &&
+            /A cat\s+Un chat/.test(findWords.out) &&
+            /Cat deep\s+UN CHAT profond/.test(findWords.out) &&
             !findWords.out.includes('Un chien') &&
             findWords.out.includes('Found 3 cards'),
           findWords.out + findWords.err
@@ -1028,7 +1038,7 @@ export class DebugService {
             findById.out === findOne.out &&
             findQuotedText.out === findOne.out &&
             findPath.out.includes('Found 1 card') &&
-            !findPath.out.includes('[A cat,Un chat]'),
+            !/A cat\s+Un chat/.test(findPath.out),
           findOne.out + findPath.out
         );
         await run('edit FindA icon:🐱');
@@ -1090,7 +1100,7 @@ export class DebugService {
         const lsBare = await run('ls d');
         check(
           'ls: a directory without an icon is listed without a gap',
-          lsBare.out.includes(`DIR ${mvBare} MvBare [`) && !lsBare.out.includes(`${mvBare}  MvBare`),
+          new RegExp(`${mvBare}\\s+MvBare\\s`).test(lsBare.out) && !lsBare.out.includes(`${mvBare}    MvBare`),
           lsBare.out
         );
         const setIcon = await run('edit MvBare icon:🌎');
@@ -1566,7 +1576,8 @@ export class DebugService {
           setDe.err === '' &&
             setDe.out.includes('priority: inherited -> 30') &&
             setHist.out.includes('priority: inherited -> 20') &&
-            ls30.out.includes('priority: 30') &&
+            /^id\s+name\s+sides\s+prio$/m.test(ls30.out) &&
+            /PrioDe\s+Q, A\s+30$/m.test(ls30.out) &&
             askFirst &&
             fullLines.some((line) => /^id\s+prio\s+question/.test(line)) &&
             rowOf('de1') > 0 &&
@@ -1767,6 +1778,45 @@ export class DebugService {
             specBeforeBad === JSON.stringify((await metaNow()).spec),
           metaBad.err + metaTags.err + metaTwice.err
         );
+        /** ls full / ls f: the cards with everything they carry */
+        await run(`edit ${metaCard.id} max:1d coef:1.5 tip:\`a tip\` priority:7`);
+        await run('cd MetaDir');
+        const lsFull = (await run('ls c full')).out;
+        const lsShort = (await run('ls f c')).out;
+        const lsPlain = (await run('ls c')).out;
+        const fullRows = lsFull.split('\n');
+        const fullHead = fullRows.find((line) => /^id\s+Q\s+A\s+next\s+rest/.test(line)) ?? '';
+        const fullRow = fullRows.find((line) => line.startsWith(metaCard.id)) ?? '';
+        const otherRow = fullRows.find((line) => line.startsWith(otherCard.id)) ?? '';
+        check(
+          'ls full: the table of cards has rest, prio, max, coef, laps, fails, best, tags and tip; f is the same',
+          /\bprio\s+max\s+coef\s+laps\s+fails\s+best\s+tags\s+tip$/.test(fullHead) &&
+            /\b7\s+01:00:00\s+1\.5\s+\d+\s+1\s/.test(fullRow) &&
+            fullRow.includes('#food #night') &&
+            fullRow.endsWith('a tip') &&
+            /-\s+-\s+-\s+0\s+0\s+-\s+(#food|-)\s+-$/.test(otherRow) &&
+            lsShort === lsFull,
+          lsFull
+        );
+        check(
+          'ls: without full the cards have no meta columns, and the first line is the title of the table',
+          !/\bcoef\b/.test(lsPlain) &&
+            !/\blaps\b/.test(lsPlain) &&
+            lsPlain.startsWith(' * Cards\n\nid') &&
+            /\bprio\b/.test(lsPlain),
+          lsPlain
+        );
+        const lsBoth = (await run('ls')).out;
+        check(
+          'ls: directories and cards are two tables, a table is not printed when there is nothing in it',
+          !lsBoth.includes(' * Directories') &&
+            lsBoth.includes(' * Cards') &&
+            (await run('ls d')).out === '' &&
+            (await run('ls full x')).err.includes('Usage: ls') &&
+            (await run('help ls')).out.includes('ls full'),
+          lsBoth
+        );
+        await run('cd ..');
         check(
           'meta: the help of edit and find tell about coef: and #tags',
           (await run('help edit')).out.includes('coef:1.5') && (await run('help find')).out.includes('find #food')

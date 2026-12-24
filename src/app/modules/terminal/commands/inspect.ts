@@ -1,9 +1,9 @@
 import { Card } from '../../database/services/db';
 import { normalizeTag } from '../../repeat/meta';
 import { TerminalCommand } from './command';
-import { formatCard } from './navigation';
+import { cardTable } from '../services/listing';
 
-const FIND_USAGE = 'Usage: find [-c <directory>]... <text>';
+const FIND_USAGE = 'Usage: find [-c <directory>]... [-f] <text>';
 
 /**
  * What `find` was asked for: the text, and the directories to look in (as typed)
@@ -11,14 +11,26 @@ const FIND_USAGE = 'Usage: find [-c <directory>]... <text>';
  * · `-c <directory>` (a title, an id or a path) names a directory to search in; it can be
  *   repeated for several. Options are read only before the text starts, so a text may hold `-c`
  */
-export function parseFind(args: string[]): { text: string; directories: string[]; tags: string[] } {
+export function parseFind(args: string[]): {
+  text: string;
+  directories: string[];
+  tags: string[];
+  full: boolean;
+} {
   const directories: string[] = [];
+  let full = false;
   let at = 0;
-  while (args[at] === '-c') {
-    const name = args[at + 1];
-    if (name === undefined) throw new Error(FIND_USAGE);
-    directories.push(name);
-    at += 2;
+  /** options are read only before the text: -c <directory> (repeatable) and -f (the full table) */
+  for (;;) {
+    if (args[at] === '-c') {
+      const name = args[at + 1];
+      if (name === undefined) throw new Error(FIND_USAGE);
+      directories.push(name);
+      at += 2;
+    } else if (args[at] === '-f') {
+      full = true;
+      at += 1;
+    } else break;
   }
   const words = args.slice(at);
   const text = words.join(' ').trim();
@@ -27,17 +39,17 @@ export function parseFind(args: string[]): { text: string; directories: string[]
   const tags = words.every((word) => /^#[^\s#]+$/.test(word))
     ? [...new Set(words.map((word) => normalizeTag(word)))]
     : [];
-  return { text, directories, tags };
+  return { text, directories, tags, full };
 }
 
 export const find: TerminalCommand = {
   name: 'find',
   group: 'navigation',
-  usage: 'find [-c <directory>]... <text>',
+  usage: 'find [-c <directory>]... [-f] <text>',
   description: 'find cards by the text of their sides',
   why:
     'Looks for the text in the sides of the cards, in the current directory and everything under it, ' +
-    'and prints each card with the full path of its directory, every part with its icon.',
+    'and prints the cards of each directory as a table under its full path, every part with its icon.',
   examples: [
     'find Un chat  # the same as find `Un chat`: no quotes needed',
     'find -c French Un chat  # only in the directories called French',
@@ -46,6 +58,7 @@ export const find: TerminalCommand = {
     'find -c /French/Verbs chat  # a path works too',
     'find #food  # cards with the tag food (set by edit <id> tags:#food)',
     'find #food #street  # cards that have both tags',
+    'find -f #food  # the full table: priority, max, coef, laps, fails, best, tags, tip (see help ls)',
   ],
   notes: [
     'Cards only; the case of letters does not matter, a part of a side is enough',
@@ -55,7 +68,7 @@ export const find: TerminalCommand = {
     'When nothing is found it says so: that is not an error',
   ],
   async run(args, ctx) {
-    const { text, directories, tags } = parseFind(args);
+    const { text, directories, tags, full } = parseFind(args);
 
     /** where to look: the current directory by default, else the named ones */
     const scopes: string[] = [];
@@ -77,16 +90,18 @@ export const find: TerminalCommand = {
       return;
     }
 
-    /** the cards of one directory go under its full path */
+    /** the cards of one directory go under its full path, as a table of that directory */
     const lines: string[] = [];
-    let last: string | undefined;
-    for (const item of found) {
+    const now = Date.now();
+    for (let at = 0; at < found.length; ) {
+      const dir = found[at].dir;
+      const group: Card[] = [];
+      for (; at < found.length && found[at].dir.id === dir.id; at++) group.push(found[at].card as Card);
       /** every part of the path has its icon right before its title: /🌎 Languages/🇫🇷 French */
-      if (item.dir.id !== last) lines.push(item.shown);
-      last = item.dir.id;
-      lines.push(formatCard(item.card as Card));
+      if (lines.length > 0) lines.push('');
+      lines.push(found[at - group.length].shown, ...cardTable(group, dir.fields, now, full).slice(2));
     }
-    lines.push(`Found ${found.length} card${found.length === 1 ? '' : 's'}`);
+    lines.push('', `Found ${found.length} card${found.length === 1 ? '' : 's'}`);
     ctx.out(lines.join('\n'));
   },
   async complete(partial) {
