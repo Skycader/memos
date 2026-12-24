@@ -145,6 +145,51 @@ describe('meta', () => {
       expect(tally(spec({ round: 7 }), 'right', HOUR).round).toBe(8);
     });
 
+    describe('review (the early repeats of ask r)', () => {
+      it('audit: review + 1 and round + 1, no laps, no fails, no maxReached', () => {
+        const after = tally(spec({ laps: 5, fails: 2, maxReached: 3 * HOUR, round: 4 }), 'audit', 9 * HOUR);
+        expect(after).toEqual({ status: [[], []], laps: 5, fails: 2, maxReached: 3 * HOUR, round: 5, review: 1 });
+        expect(tally(after, 'audit').review).toBe(2);
+      });
+
+      it('audit from nothing: review 1, round 1', () => {
+        const after = tally(spec(), 'audit');
+        expect(after.review).toBe(1);
+        expect(after.round).toBe(1);
+        expect('laps' in after).toBeFalse();
+        expect('maxReached' in after).toBeFalse();
+      });
+
+      it('right clears review: the field is dropped, not kept at 0', () => {
+        const after = tally(spec({ review: 3 }), 'right', HOUR);
+        expect('review' in after).toBeFalse();
+        expect(after.laps).toBe(1);
+        expect('review' in tally(spec(), 'right', HOUR)).toBeFalse();
+      });
+
+      it('fail clears review and counts the fail', () => {
+        const after = tally(spec({ review: 3, fails: 1 }), 'fail');
+        expect('review' in after).toBeFalse();
+        expect(after.fails).toBe(2);
+      });
+
+      it('the eighth fail after audits is a leech and review is 0', () => {
+        const after = tally(spec({ review: 2, fails: 7 }), 'fail');
+        expect(after.fails).toBe(8);
+        expect(after.suspended).toBeTrue();
+        expect(after.tags).toContain('leech');
+        expect('review' in after).toBeFalse();
+      });
+
+      it('does not change the spec it is given', () => {
+        const before = spec({ review: 1 });
+        tally(before, 'audit');
+        tally(before, 'right', HOUR);
+        tally(before, 'fail');
+        expect(before).toEqual({ status: [[], []], review: 1 });
+      });
+    });
+
     it('a fail keeps the round, it is never reset', () => {
       expect(tally(spec({ round: 3 }), 'fail').round).toBe(3);
       expect('round' in tally(spec(), 'fail')).toBeFalse();

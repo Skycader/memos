@@ -1792,11 +1792,11 @@ export class DebugService {
         const otherRow = fullRows.find((line) => line.startsWith(otherCard.id)) ?? '';
         check(
           'ls full: the table of cards has rest, prio, max, coef, laps, fails, best, tags and tip; f is the same',
-          /\bprio\s+max\s+coef\s+laps\s+fails\s+best\s+tags\s+tip\s+aside$/.test(fullHead) &&
-            /\b7\s+01:00:00\s+1\.5\s+\d+\s+1\s/.test(fullRow) &&
+          /\bprio\s+max\s+coef\s+laps\s+fails\s+rew\s+best\s+tags\s+tip\s+aside$/.test(fullHead) &&
+            /\b7\s+01:00:00\s+1\.5\s+\d+\s+1\s+0\s/.test(fullRow) &&
             fullRow.includes('#food #night') &&
             /a tip\s+-$/.test(fullRow) &&
-            /-\s+-\s+-\s+0\s+0\s+-\s+(#food|-)\s+-\s+-$/.test(otherRow) &&
+            /-\s+-\s+-\s+0\s+0\s+0\s+-\s+(#food|-)\s+-\s+-$/.test(otherRow) &&
             lsShort === lsFull,
           lsFull
         );
@@ -1973,6 +1973,194 @@ export class DebugService {
           (await roundOf(three)) === sameBefore + 1
         );
         await run('rmdir RotDir');
+
+        /**
+         * ask r: the auditor. Cards that are NOT due only; a right answer keeps prev and next, review + 1,
+         * round + 1, no laps; a fail is a standard fail; the official ask clears review
+         */
+        await run('mkdir AudDir Q A');
+        const audDir = await dirIn(root4, 'AudDir');
+        await this.core.touch(['aq1', 'aa1'], audDir);
+        await this.core.touch(['aq2', 'aa2'], audDir);
+        const audCards = await db.card.where('owner').equals(audDir).toArray();
+        const audA = audCards.find((card) => card.contents[0] === 'aq1') as Card;
+        const audB = audCards.find((card) => card.contents[0] === 'aq2') as Card;
+        const audGet = async (card: Card) => (await db.card.get(card.id as any)) as Card;
+        const audNow = Date.now();
+        const audDay = 86_400_000;
+        /** A: rested 10 days, due in 290 days (the blind spot); B: due already */
+        await db.card.update(audA.id as any, { prev: audNow - 10 * audDay, next: audNow + 290 * audDay });
+        await db.card.update(audB.id as any, { prev: audNow - 3_600_000, next: audNow - 1000 });
+        const audBefore = await audGet(audA);
+
+        const audBad = await run('ask r AudDir x y');
+        const audOnly = await shell.capture('ask r AudDir', ['/exit']);
+        check(
+          'ask r: too many words are refused; only the card that is not due is shown, never the due one',
+          audBad.err.includes('Usage: ask r') && audOnly.out.includes('aq1') && !audOnly.out.includes('aq2'),
+          audBad.err + audOnly.out
+        );
+
+        /** the first pair is 1>2: the answer is side 2 */
+        await shell.capture('ask r AudDir', ['wrong answer', 'aa1']);
+        const audRight = await audGet(audA);
+        const audLog = (await db.review.where('card').equals(audA.id).toArray()).sort((a, b) => a.id! - b.id!);
+        check(
+          'ask r: a right answer keeps prev and next, review + 1, round + 1, laps unchanged',
+          audRight.prev === audBefore.prev &&
+            audRight.next === audBefore.next &&
+            audRight.spec.review === 1 &&
+            audRight.spec.round === 1 &&
+            audRight.spec.laps === undefined &&
+            audRight.spec.maxReached === undefined,
+          JSON.stringify([audBefore, audRight])
+        );
+        check(
+          'ask r: a wrong answer is only a wrong line, a right one is a right line with rest = next - prev',
+          audLog.length === 2 &&
+            audLog[0].kind === 'wrong' &&
+            audLog[1].kind === 'right' &&
+            audLog[1].rest === audBefore.next - audBefore.prev,
+          JSON.stringify(audLog)
+        );
+
+        /** the second pair is 2>1: the answer is side 1 */
+        await shell.capture('ask r AudDir', ['aq1']);
+        const audTwo = await audGet(audA);
+        check(
+          'ask r: the side cycle goes on after a right answer (2>1), review counts 2',
+          audTwo.spec.review === 2 && audTwo.spec.round === 2 && audTwo.next === audBefore.next,
+          JSON.stringify(audTwo.spec)
+        );
+
+        await shell.capture('ask r AudDir', ['/postpone 1h']);
+        const audPost = await audGet(audA);
+        check(
+          'ask r: /postpone moves next only, review stays',
+          audPost.spec.review === 2 && audPost.next === audBefore.next + 3_600_000 && audPost.prev === audBefore.prev,
+          JSON.stringify(audPost)
+        );
+        check(
+          'ask r: review goes through export (the spec of the card)',
+          (await this.exchange.exportCsv()).text.includes('""review"":2')
+        );
+
+        /** max: the longest rest, the least audited */
+        await run('mkdir AudMax Q A');
+        const maxDir = await dirIn(root4, 'AudMax');
+        for (const q of ['m1', 'm2', 'm3']) await this.core.touch([q, q + 'a'], maxDir);
+        const maxCards = (await db.card.where('owner').equals(maxDir).toArray()).sort((a, b) =>
+          a.contents[0] < b.contents[0] ? -1 : 1
+        );
+        /** rest in days, days left, review */
+        const maxShape: [number, number, number][] = [
+          [300, 290, 2],
+          [300, 290, 0],
+          [30, 20, 0],
+        ];
+        for (const [at, [rest, left, review]] of maxShape.entries())
+          await db.card.update(maxCards[at].id as any, {
+            prev: audNow + left * audDay - rest * audDay,
+            next: audNow + left * audDay,
+            spec: { ...maxCards[at].spec, ...(review ? { review } : {}) },
+          });
+        const first = (await shell.capture('ask r max AudMax', ['/exit'])).out;
+        check(
+          'ask r max: the longest rest first, among equal ones the least audited (m2, not m1)',
+          first.includes('m2') && !first.includes('m1') && !first.includes('m3'),
+          first
+        );
+        /** m1 has review 2: m2 is audited twice (the pairs 1>2, then 2>1) and only then equals it, and m1 wins by id */
+        await shell.capture('ask r max AudMax', ['m2a']);
+        const secondM2 = (await shell.capture('ask r max AudMax', ['/exit'])).out;
+        await shell.capture('ask r max AudMax', ['m2']);
+        const second = (await shell.capture('ask r max AudMax', ['/exit'])).out;
+        check(
+          'ask r max: a card with fewer audits stays first until the counts are equal, then the next one by id',
+          secondM2.includes('m2a') &&
+            (await audGet(maxCards[1])).spec.review === 2 &&
+            second.includes('m1') &&
+            !second.includes('m2'),
+          secondM2 + second
+        );
+        const maxThree = (await shell.capture('ask r max 3 AudMax', ['/exit'])).out;
+        check('ask r max N: the first of N is shown, /exit leaves', maxThree.includes('m') && !maxThree.includes('Usage'), maxThree);
+        await run('rmdir AudMax');
+
+        /** a fail in ask r is a standard fail */
+        await db.card.update(audA.id as any, { next: audBefore.next, prev: audBefore.prev });
+        await shell.capture('ask r AudDir', ['/nullify']);
+        const audFail = await audGet(audA);
+        check(
+          'ask r: /nullify is a standard fail: due at once, fails + 1, review back to 0 (not kept)',
+          audFail.next <= Date.now() &&
+            audFail.spec.fails === 1 &&
+            !('review' in audFail.spec) &&
+            audFail.spec.laps === undefined,
+          JSON.stringify(audFail)
+        );
+        await db.card.update(audA.id as any, {
+          spec: { ...audFail.spec, review: 3, fails: 7 },
+          prev: audNow - 10 * audDay,
+          next: audNow + 290 * audDay,
+        });
+        await shell.capture('ask r AudDir', ['/nullify']);
+        const audLeech = await audGet(audA);
+        check(
+          'ask r: the eighth fail is a leech: tagged, put aside, review 0',
+          audLeech.spec.fails === 8 &&
+            audLeech.spec.suspended === true &&
+            audLeech.spec.tags?.includes('leech') === true &&
+            !('review' in audLeech.spec),
+          JSON.stringify(audLeech.spec)
+        );
+        await db.card.update(audA.id as any, { prev: audNow - 10 * audDay, next: audNow + 290 * audDay });
+        const audAside = await shell.capture('ask r AudDir', ['/exit']);
+        check(
+          'ask r: a card put aside is not audited; nothing to audit is not an error',
+          audAside.out.includes('Nothing to audit now') && audAside.err === '',
+          audAside.out + audAside.err
+        );
+
+        /** the official ask and null clear review; B is put far away so only A is due */
+        await db.card.update(audB.id as any, { prev: audNow, next: audNow + 5 * audDay });
+        const audPlain = { status: audA.spec.status };
+        const audDue = { prev: audNow - 3_600_000, next: audNow - 1000 };
+        await db.card.update(audA.id as any, { spec: { ...audPlain, review: 2 }, ...audDue });
+        await shell.capture('ask AudDir', ['aa1', '/exit']);
+        const audOfficial = await audGet(audA);
+        check(
+          'ask: an official right answer clears review and counts laps',
+          !('review' in audOfficial.spec) && audOfficial.spec.laps === 1,
+          JSON.stringify(audOfficial.spec)
+        );
+        await db.card.update(audA.id as any, { spec: { ...audPlain, review: 2 }, ...audDue });
+        await shell.capture('ask AudDir', ['/same']);
+        check('ask: /same clears review too', !('review' in (await audGet(audA)).spec));
+        await db.card.update(audA.id as any, { spec: { ...audPlain, review: 2 } });
+        await run(`null ${audA.id}`);
+        check('null <card>: starts the card over and clears review', !('review' in (await audGet(audA)).spec));
+        await db.card.update(audA.id as any, { spec: { ...audPlain, review: 2, round: 3 } });
+        await shell.capture('null AudDir', ['confirm']);
+        check(
+          'null <dir>: clears review of every card, round is kept',
+          !('review' in (await audGet(audA)).spec) && (await audGet(audA)).spec.round === 3,
+          JSON.stringify((await audGet(audA)).spec)
+        );
+
+        const audHelp = (await run('help ask')).out;
+        await run('cd AudDir');
+        const audLs = (await run('ls c full')).out;
+        await run('cd ..');
+        check(
+          'ask r: help names ask r [max] [N] [path], review; ask random works; ls full has the rew column',
+          audHelp.includes('ask r [max] [N] [path]') &&
+            audHelp.includes('review') &&
+            (await shell.capture('ask random AudDir', ['/exit'])).err === '' &&
+            /\brew\b/.test(audLs),
+          audLs
+        );
+        await run('rmdir AudDir');
 
         const logStats = (await run('stats LogDir')).out;
         const row = (name: string) => logStats.split('\n').find((line) => line.startsWith(name)) ?? '';

@@ -18,6 +18,7 @@ import { CardView, Chip, CommandContext, TerminalCommand } from './command';
 import { cd } from './navigation';
 import { LEECH_TAG } from '../../repeat/meta';
 import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
+import { chooseAudit, isAuditWord, parseAudit } from '../../repeat/audit';
 import { percent, periods } from '../../repeat/stats';
 import { renderTable } from '../services/table';
 
@@ -37,6 +38,17 @@ const MODE_HELP = [
   '  /exit             leave (exit, done and Esc too)',
 ].join('\n');
 
+/** the same, in the auditor: a right answer keeps the rest the card had */
+const AUDIT_HELP = [
+  'Type the answer and press Enter. This card is not due yet, you are checking it. Commands of the mode:',
+  '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
+  '  /nullify          forgot it: start the card over, due at once (a fail)',
+  '  /same             a right answer (the same as typing it)',
+  '  /tip              the tip of the card, or the answer with letters hidden',
+  '  /help             this list',
+  '  /exit             leave (exit, done and Esc too)',
+].join('\n');
+
 /**
  * What the screen shows of a card: the sides that are shown, the field to type, the directory,
  * and the numbers (need, age)
@@ -45,7 +57,8 @@ function viewOf(
   card: Card,
   dir: Directory,
   round: { answer: number; shown: number[] },
-  now: number
+  now: number,
+  audit = false
 ): CardView {
   const name = (index: number) => dir.fields[index] ?? `Side ${index + 1}`;
   const need = needOf(card, now);
@@ -54,7 +67,7 @@ function viewOf(
     want: name(round.answer),
     answer: card.contents[round.answer],
     dir: `${dir.icon} ${dir.title}`.trim(),
-    rank: '',
+    rank: audit ? 'audit' : '',
     need: `${Math.round(need * 100)}%`,
     age: formatSpan(ageOf(card, now)),
     late: need >= 1,
@@ -87,20 +100,33 @@ interface Outcome {
 /**
  * Show one card until it is answered, moved or the user leaves. Everything that happens to the
  * card is written to the review log (`how` says when, and whether a tip was used)
+ * @param audit the card is not due (`ask r`): a right answer keeps `prev` and `next` as they are
+ * (succeed() would cut a long rest down to the age of the card), the rest is a normal fail
  */
 async function askOne(
   ctx: CommandContext,
   first: Card,
   dir: Directory,
-  round: { answer: number; shown: number[] }
+  round: { answer: number; shown: number[] },
+  audit = false
 ): Promise<Outcome> {
   let card = first;
   let tip = false;
   let misses = 0;
 
+  /** a right answer of the auditor: the same schedule, one more early repeat and the next pair of sides */
+  const confirm = async (at: number, how: { tip: boolean; at: number }): Promise<Outcome> => {
+    card = await ctx.core.record(card.id, 'audit', { prev: card.prev, next: card.next }, { ...how, kind: 'right' });
+    ctx.chips([
+      { text: 'success', kind: 'ok', icon: 'check' },
+      { text: formatSpan(card.next - at), kind: 'time' },
+    ]);
+    return { leave: false, result: 'right', misses };
+  };
+
   for (;;) {
     const at = Date.now();
-    const line = (await ctx.prompt(viewOf(card, dir, round, at))).trim();
+    const line = (await ctx.prompt(viewOf(card, dir, round, at, audit))).trim();
     if (line === '') continue;
     if (LEAVE.includes(line.toLowerCase())) return { leave: true, misses };
     const how = { tip, at };
@@ -109,6 +135,7 @@ async function askOne(
       if (!line.startsWith('/')) {
         const answer = card.contents[round.answer];
         if (matches(line, answer)) {
+          if (audit) return await confirm(at, how);
           card = await ctx.core.record(card.id, 'right', succeed(at, card, tip), { ...how, kind: 'right' });
           ctx.chips([
             { text: 'success', kind: 'ok', icon: 'check' },
@@ -129,7 +156,7 @@ async function askOne(
       const [command, ...rest] = line.split(/\s+/);
       const name = command.toLowerCase();
       if (name === '/help') {
-        ctx.out(MODE_HELP);
+        ctx.out(audit ? AUDIT_HELP : MODE_HELP);
       } else if (name === '/tip') {
         /** the tip of the card, if it has one; else the answer with its letters hidden */
         ctx.out(`Tip: ${card.spec.tip ?? mask(card.contents[round.answer])}`);
@@ -154,6 +181,7 @@ async function askOne(
           ]);
         return { leave: false, result: 'moved', misses };
       } else if (name === '/same') {
+        if (audit) return await confirm(at, how);
         card = await ctx.core.record(card.id, 'right', same(at, card), { ...how, kind: 'same' });
         ctx.chips([
           { text: 'success', kind: 'ok', icon: 'check' },
@@ -234,7 +262,7 @@ export const nullifyCommand: TerminalCommand = {
     'A card is reset at once, without confirmation',
     'A directory asks you to type confirm; anything else (or Esc) changes nothing',
     'A directory is reset in one transaction: all its cards or none, cards outside it are not touched',
-    'Only the schedule changes: the sides stay',
+    'Only the schedule changes (and the early repeat count review goes back to 0): the sides stay',
   ],
   async run(args, ctx) {
     const what = args.at(0);
@@ -249,7 +277,7 @@ export const nullifyCommand: TerminalCommand = {
     const now = Date.now();
 
     if (kind === 'card') {
-      await ctx.core.reschedule(id, nullify(now));
+      await ctx.core.reschedule(id, nullify(now), true);
       ctx.out(`Nullified card ${id}`);
       return;
     }
@@ -271,7 +299,7 @@ export const nullifyCommand: TerminalCommand = {
       ctx.out('Cancelled: nothing was changed');
       return;
     }
-    const done = await ctx.core.rescheduleMany(cards, nullify(now));
+    const done = await ctx.core.rescheduleMany(cards, nullify(now), true);
     ctx.out(`Nullified ${done} card${done === 1 ? '' : 's'} under ${what}`);
   },
   async complete(partial, ctx) {
@@ -282,11 +310,52 @@ export const nullifyCommand: TerminalCommand = {
   },
 };
 
+/**
+ * `ask r [max] [N] [path]`: audit cards that are not due. Only the choice of the card is random
+ */
+async function audit(args: string[], ctx: CommandContext): Promise<void> {
+  const { max, count, path } = parseAudit(args);
+  const here = ctx.terminal.getPath();
+  const target = path !== undefined ? await ctx.terminal.resolve(here, path) : here;
+  const owner = target.at(-1)?.id ?? '/';
+  const now = Date.now();
+
+  const all = await ctx.core.cardsUnder(owner);
+  const picked = chooseAudit(all, now, { max, count });
+  if (picked.length === 0) {
+    ctx.out('Nothing to audit now');
+    return;
+  }
+
+  const done = { right: 0, moved: 0, misses: 0 };
+  let left = picked.length;
+  for (const { card, dir } of picked) {
+    const round = planRound(card);
+    if (!round) {
+      left--;
+      continue;
+    }
+    const outcome = await askOne(ctx, card, dir, round, true);
+    done.misses += outcome.misses;
+    if (outcome.leave) break;
+    if (outcome.result) done[outcome.result]++;
+    left--;
+  }
+
+  const tone = (amount: number, colour: Chip['kind']): Chip['kind'] => (amount > 0 ? colour : 'dim');
+  ctx.chips([
+    { text: `Audit: ${done.right} right`, kind: tone(done.right, 'ok'), icon: 'check' },
+    { text: `${done.misses} wrong`, kind: tone(done.misses, 'err'), icon: 'cross' },
+    { text: `${done.moved} moved`, kind: tone(done.moved, 'warn'), icon: 'move' },
+    { text: `${left} left`, kind: left > 0 ? 'plain' : 'dim', icon: 'left' },
+  ]);
+}
+
 export const ask: TerminalCommand = {
   name: 'ask',
   group: 'repeat',
-  usage: 'ask [path]',
-  description: 'repeat the cards that are due, one by one',
+  usage: 'ask [path] | ask r [max] [N] [path]',
+  description: 'repeat the cards that are due, one by one; ask r checks cards that are not due',
   why:
     'Enters the repetition mode: shows a card that is due, you type the answer, and the card ' +
     'comes back later, the later the more you know it. The cards under the path are asked ' +
@@ -294,6 +363,8 @@ export const ask: TerminalCommand = {
   examples: [
     'ask  # the cards of this directory and of the ones below it',
     'ask French  # only the cards of French',
+    'ask r  # the auditor: one random card that is NOT due, to check that it is still known (ask random too)',
+    'ask r max 3 French  # the 3 cards of French with the longest rest, the least audited first',
     '/postpone 60m  # inside: put this card off for an hour',
     '/help  # inside: the commands of the mode',
     'exit  # inside: leave (done does the same)',
@@ -307,11 +378,14 @@ export const ask: TerminalCommand = {
     'The side to type is never random: a card walks all ordered pairs of its sides, 1>2, 2>1 for two sides; 1>2, 1>3, 2>1, 2>3, 3>1, 3>2 for three (the side before > is shown, after it is typed). The place in the cycle is kept on the card (spec.round): it moves on only after a right answer (/same too), a wrong answer shows the same pair again, /postpone, /nullify and null keep it',
     'Letters are compared in any case, spaces around and between words do not count',
     'Every answer, wrong one and /postpone is written to the review log (see stats); a card that was started over 8 times becomes a leech: it gets the tag leech and is put aside (suspended), out of ask and queue',
+    'ask r [max] [N] [path] (ask random) is the auditor: it takes only cards that are NOT due and not put aside, the blind spot of ask (a card recalled after 150 days rests 300, and a forgotten one would be found 290 days late). Plain ask r draws at random (never the same card twice in a call); max takes the longest rest (next - prev) first, then the least audited (review), then the id; N cards per call, 1 by default',
+    'In ask r a right answer changes neither prev nor next (the rest is confirmed, not made longer or shorter): spec.review grows by 1 and spec.round moves to the next pair of sides, laps does not. A wrong answer is only written to the review log. /nullify is a standard fail: the card is due at once, fails + 1, a leech after 8. The review count goes back to 0 on a fail and on a right answer in the official ask; a wrong answer, /postpone and null leave it. Random is only the choice of the card, never of the side',
     'While the mode lasts every line is an answer or a /command, not a command of the terminal',
   ],
   async run(args, ctx) {
+    if (isAuditWord(args[0])) return await audit(args.slice(1), ctx);
     const rest = args;
-    if (rest.length > 1) throw new Error('Usage: ask [path]');
+    if (rest.length > 1) throw new Error('Usage: ask [path] | ask r [max] [N] [path]');
 
     const here = ctx.terminal.getPath();
     const target = rest.length === 1 ? await ctx.terminal.resolve(here, rest[0]) : here;
@@ -354,7 +428,8 @@ export const ask: TerminalCommand = {
     ]);
   },
   async complete(partial, ctx) {
-    return await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx);
+    const words = ['r', 'random', 'max'].filter((name) => name.startsWith(partial) && partial !== '');
+    return [...words, ...(await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx))];
   },
 };
 

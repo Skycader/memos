@@ -45,4 +45,10 @@ export interface CardSPEC {
    * Grows by 1 on a right answer (/same too), never on a wrong one, /postpone, /nullify or null. Not set: 0
    */
   round?: number;
+  /**
+   * How many times the card was repeated early, before its due date (`ask r`). A plain integer, no
+   * timestamps. Grows on a right answer of the auditor; back to 0 (not kept) on a fail and on a
+   * right answer of the official `ask`. Not set: 0
+   */
+  review?: number;
 }

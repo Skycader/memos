@@ -344,11 +344,15 @@ export class CoreService {
 
   /**
    * Write a new schedule of a card: only `next` and `prev` change (a moment that is not given
-   * stays), nothing else on the card
+   * stays), nothing else on the card; `clearReview` also drops `spec.review` (a start over, `null`)
    * @throws Error if there is no such card
    */
-  public async reschedule(id: string, schedule: { next?: number; prev?: number }): Promise<Card> {
-    const card = await this.db.update.cardSchedule(id, schedule);
+  public async reschedule(
+    id: string,
+    schedule: { next?: number; prev?: number },
+    clearReview = false
+  ): Promise<Card> {
+    const card = await this.db.update.cardSchedule(id, schedule, clearReview);
     if (card === undefined) throw new Error(`There is no card with the id ${id}`);
     return card;
   }
@@ -387,7 +391,8 @@ export class CoreService {
   /**
    * Something that happened to a card in `ask`: the new schedule, the counters and one line of the
    * review log are written together, so the numbers, the schedule and the log never disagree
-   * @param result right / same: laps + 1, round + 1, maxReached; fail: fails + 1 (and a leech after LEECH_FAILS)
+   * @param result right / same: laps + 1, round + 1, maxReached, review back to 0; audit: review + 1, round + 1 (give the
+   * schedule the card has: prev and next stay); fail: fails + 1, review back to 0 (and a leech after LEECH_FAILS)
    * @param schedule the schedule the card gets
    * @param how what the log remembers: the time, and whether a tip was used
    * @returns the card as it is now
@@ -439,8 +444,12 @@ export class CoreService {
    * Give many cards the same schedule at once (all or none), for example "as new, due now"
    * @returns how many cards were written
    */
-  public async rescheduleMany(ids: string[], schedule: { next: number; prev: number }): Promise<number> {
-    return await this.db.update.cardsSchedule(ids, schedule);
+  public async rescheduleMany(
+    ids: string[],
+    schedule: { next: number; prev: number },
+    clearReview = false
+  ): Promise<number> {
+    return await this.db.update.cardsSchedule(ids, schedule, clearReview);
   }
 
   /**

@@ -159,7 +159,7 @@ aB3x  Un chat   A cat        due
 - Cards: `id`, a column per side named after the sides of the directory (a question only side starts with `?`), `next`
   (`due`, or `in dd:hh:mm`). `prio` appears when a card on the page has a priority.
 - **`ls full`** (or `ls f`, `-f`) adds what a card carries besides its sides: `rest` (the planned wait), `prio`, `max`,
-  `coef`, `laps`, `fails`, `best` (the longest rest it ever had), `tags`, `tip`; `-` is a field that is not set.
+  `coef`, `laps`, `fails`, `rew` (early repeats of `ask r`), `best` (the longest rest it ever had), `tags`, `tip`; `-` is a field that is not set.
   It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter and `full`.
 - `find [-f] <text>` prints the found cards the same way, one table per directory under its path; `-f` is the full table.
 
@@ -215,6 +215,31 @@ a wrong answer shows the **same pair** again, and `/postpone`, `/nullify`, `null
 side (`touch ?...`) is always shown and never typed, the others take turns. It goes through `export` and `import` inside `spec`.
 Code: `repeat/schedule.ts` (`sidePairs`, `planRound`), `repeat/meta.ts` (`tally`).
 
+### The auditor (`ask r`, `ask random`)
+
+`ask r [max] [N] [path]` checks cards that are **not due**: the blind spot of `ask`. With the plain rule `age * coef` a card
+recalled after 150 days rests 300; if it is forgotten after 10, `ask` finds out 290 days late. `ask r` pulls such a card
+out of the right part of the queue. It takes only the cards under the path (the current directory by default) with
+`next > now` that are not put aside (`suspended`); the due ones stay with `ask`. Nothing to audit is not an error
+(`Nothing to audit now`). It is the same screen as `ask` (a chip says `audit`), with `/postpone`, `/nullify`, `/same`,
+`/tip`, `/help`, `/exit`.
+
+- `ask r` draws a card at random (uniform). `ask r 3` draws three, never the same card twice in a call.
+  Random is **only the choice of the card**: the side is still `planRound` by `spec.round` (see above).
+- `ask r max` is not random: the longest rest first (`next - prev`), then the fewest audits (`review`), then the id.
+  Because a right answer adds 1 to `review`, the next `ask r max` goes on to another, equally long card. `ask r max 5 French`.
+- **A right answer** changes neither `prev` nor `next`: the rest is confirmed, not shortened (`succeed()` would cut a rest
+  of 290 days down to twice the age of the card) and not made longer. `spec.review` grows by 1, `spec.round` moves to the
+  next pair of sides, `laps` and `maxReached` stay. The review log gets a `right` line with `rest = next - prev`.
+- **A wrong answer** is only a `wrong` line: the same card and the same pair are shown again, `review` stays.
+- **`/nullify`** is a standard fail: the card is due at once, `fails + 1`, a leech after 8, `review` back to 0.
+- `review` (shown as `rew` in `ls full` and `find -f`) is a plain integer, not kept at 0. It goes back to 0 on a fail
+  (`/nullify` in `ask` or `ask r`), on `null <card>` / `null <dir>`, and on a right answer in the official `ask` (`right`
+  and `/same`). A wrong answer and `/postpone` leave it. It goes through `export` and `import` inside `spec`.
+
+There is no timestamp, cooldown or second schedule, and no new kind in the log. Code: `repeat/audit.ts` (pure),
+`repeat/meta.ts` (`tally`: `audit`, `right`, `fail`), `terminal/commands/repeat.ts`.
+
 **Leeches.** A card that lost its rest down to zero `LEECH_FAILS` (8) times is a leech: it gets the tag `leech` and is
 **put aside** (`spec.suspended`): `ask` and `queue` skip it (`queue` says how many are put aside), `ls full` shows `yes` under
 `aside`, `find #leech` finds it. What to do with it: rewrite it, remove it, or take it back with `edit <id> suspended:no`
@@ -238,9 +263,9 @@ quarter less (`2` becomes `1.5` as before, an own `coef` is multiplied by `0.75`
 Without a tip text `/tip` still shows the answer with hidden letters. `find #food #street` finds the cards that
 have **all** the tags (a search by tags; with any other word the words are a plain text).
 
-Three **counters** are plain numbers on the card, no log of when: `laps` (right answers, also `/same`),
+Four **counters** are plain numbers on the card, no log of when: `laps` (right answers, also `/same`),
 `fails` (the rest was lost down to zero: `/nullify` in `ask`; a wrong answer is not a fail, it changes nothing),
-`maxReached` (the longest rest the card ever had, never made smaller). The `null` command does **not** reset them.
+`maxReached` (the longest rest the card ever had, never made smaller), `review` (early repeats of `ask r`, see below). The `null` command does **not** reset the first three; it only sets `review` back to 0.
 The code is in `repeat/meta.ts` and `repeat/schedule.ts`; every spec of an old card has none of these fields.
 
 ### Starting over from the terminal (`nullify`, alias `null`)

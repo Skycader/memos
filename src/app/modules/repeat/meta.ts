@@ -160,20 +160,34 @@ export function markLeech(spec: CardSPEC): CardSPEC {
   return { ...spec, tags: applyTags(spec.tags, { add: [LEECH_TAG] }), suspended: true };
 }
 
-/** what happened to a card in `ask` that the counters count */
-export type Result = 'right' | 'fail';
+/**
+ * what happened to a card in `ask` that the counters count; `audit` is a right answer of `ask r`
+ * given before the card was due
+ */
+export type Result = 'right' | 'fail' | 'audit';
 
 /**
  * The counters after a result. Only numbers are kept, no log of when:
  * · right: `laps` + 1, `round` + 1 (the next pair of sides), and `maxReached` becomes the new rest if
  *   that is the longest so far
  * · fail:  `fails` + 1 (the rest was lost down to zero); `laps`, `round` and `maxReached` stay
+ * · audit: `review` + 1 and `round` + 1 (a right answer, so the next pair of sides); `laps`, `fails`
+ *   and `maxReached` stay: the card was not due, its rest is the one it had
+ * · `review` goes back to 0 (the field is dropped) on right and on fail
  * @param rest the rest the card got, ms (only for `right`)
  */
 export function tally(spec: CardSPEC, result: Result, rest = 0): CardSPEC {
-  if (result === 'fail') return markLeech({ ...spec, fails: (spec.fails ?? 0) + 1 });
+  /** the early repeats are counted again from zero: the field is not kept at 0 */
+  const cleared = (): CardSPEC => {
+    const next = { ...spec };
+    delete next.review;
+    return next;
+  };
+  if (result === 'fail') return markLeech({ ...cleared(), fails: (spec.fails ?? 0) + 1 });
+  if (result === 'audit')
+    return { ...spec, review: (spec.review ?? 0) + 1, round: (spec.round ?? 0) + 1 };
   return {
-    ...spec,
+    ...cleared(),
     laps: (spec.laps ?? 0) + 1,
     round: (spec.round ?? 0) + 1,
     maxReached: Math.max(spec.maxReached ?? 0, Math.round(rest)),

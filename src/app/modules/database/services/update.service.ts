@@ -35,13 +35,21 @@ export class UpdateService {
    */
   public async cardSchedule(
     id: string,
-    schedule: { next?: number; prev?: number }
+    schedule: { next?: number; prev?: number },
+    clearReview = false
   ): Promise<Card | undefined> {
     return await db.transaction('rw', db.card, async () => {
       const card = await db.card.get(id as any);
       if (card === undefined) return undefined;
       const next = schedule.next ?? card.next;
       const prev = schedule.prev ?? card.prev;
+      /** `null` starts the card over: the early repeats of `ask r` are counted from zero again */
+      if (clearReview && card.spec.review !== undefined) {
+        const spec = { ...card.spec };
+        delete spec.review;
+        await db.card.update(id as any, { next, prev, spec });
+        return { ...card, next, prev, spec };
+      }
       await db.card.update(id as any, { next, prev });
       return { ...card, next, prev };
     });
@@ -109,12 +117,20 @@ export class UpdateService {
    */
   public async cardsSchedule(
     ids: string[],
-    schedule: { next: number; prev: number }
+    schedule: { next: number; prev: number },
+    clearReview = false
   ): Promise<number> {
     return await db.transaction('rw', db.card, async () => {
       let written = 0;
       for (const id of ids) {
-        written += await db.card.update(id as any, { next: schedule.next, prev: schedule.prev });
+        const card = clearReview ? await db.card.get(id as any) : undefined;
+        if (card?.spec.review !== undefined) {
+          const spec = { ...card.spec };
+          delete spec.review;
+          written += await db.card.update(id as any, { next: schedule.next, prev: schedule.prev, spec });
+        } else {
+          written += await db.card.update(id as any, { next: schedule.next, prev: schedule.prev });
+        }
       }
       return written;
     });

@@ -58,7 +58,7 @@ export const find: TerminalCommand = {
     'find -c /French/Verbs chat  # a path works too',
     'find #food  # cards with the tag food (set by edit <id> tags:#food)',
     'find #food #street  # cards that have both tags',
-    'find -f #food  # the full table: priority, max, coef, laps, fails, best, tags, tip (see help ls)',
+    'find -f #food  # the full table: priority, max, coef, laps, fails, rew, best, tags, tip (see help ls)',
   ],
   notes: [
     'Cards only; the case of letters does not matter, a part of a side is enough',

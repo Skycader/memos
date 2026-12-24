@@ -106,7 +106,7 @@ export const ls: TerminalCommand = {
     'ls  # directories and cards',
     'ls d  # only directories (ls -d works too)',
     'ls c  # only cards (ls -c works too)',
-    'ls full  # cards with priority, max, coef, laps, fails, best, tags and tip (ls f too)',
+    'ls full  # cards with priority, max, coef, laps, fails, rew, best, tags and tip (ls f too)',
     'ls c f 2  # the second page of cards, in full',
     'ls 2  # the second page',
   ],
@@ -114,7 +114,7 @@ export const ls: TerminalCommand = {
     'A page holds 20 items, directories first, then cards; the last line says which page it is',
     'Directories: id, name (icon and title), sides, and prio when one of them has a priority',
     'Cards: id, one column per side (a question only side starts with ?), next (due, or in dd:hh:mm)',
-    'Full cards add: rest (the planned wait, dd:hh:mm), prio, max (the longest rest allowed), coef (own growth), laps (right answers), fails (rests lost down to zero), best (the longest rest it ever had), tags and tip; - is a field that is not set',
+    'Full cards add: rest (the planned wait, dd:hh:mm), prio, max (the longest rest allowed), coef (own growth), laps (right answers), fails (rests lost down to zero), rew (early repeats of ask r), best (the longest rest it ever had), tags and tip; - is a field that is not set',
     'Without full, prio shows only when a card on the page has a priority',
   ],
   async run(args, ctx) {
