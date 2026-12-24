@@ -46,8 +46,6 @@ export interface Review {
   rest: number;
   /** a tip was used before the answer */
   tip: boolean;
-  /** how it was asked: type (the answer is typed), flip (the user says if they knew it) */
-  mode: 'type' | 'flip';
 }
 
 export class AppDB extends Dexie {

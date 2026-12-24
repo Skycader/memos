@@ -45,16 +45,16 @@ export class ExchangeService {
    * The layout is described in docs/exchange.md
    *
    * Layer 1, the deck:
-   *   memos,3,<database>,<time>                                                       format row
+   *   memos,4,<database>,<time>                                                       format row
    *   dir,<key>,<path>,<icon>,<priority>,<field>,...                                  a directory
    *   card,<key>,<dir key>,<next>,<prev>,<priority>,<spec as JSON>,<side>,...         a card, with its progress
    * Layer 2, the history (only when there are lines and `export` is not `--no-log`):
    *   reviews
-   *   review,<card key>,<at>,<kind>,<rest>,<tip>,<mode>                               a line of the review log
+   *   review,<card key>,<at>,<kind>,<rest>,<tip>                                      a line of the review log
    *
    * <key> is local to the file (d1, c1, ...), never an id of the database.
    * <priority> is empty when it is not set (inherited). Files of version 1 and 2 are read too
-   * (no keys, no history).
+   * (no keys, no history), and version 3 (its review rows have a seventh cell, `mode`, that is ignored).
    *
    * <path> is the directory with / between names (French/Verbs). A title can not contain /,
    * so a path is never ambiguous.
@@ -282,7 +282,6 @@ export class ExchangeService {
             kind: line.kind,
             rest: line.rest,
             tip: line.tip,
-            mode: line.mode,
           });
           report.reviewsAdded++;
         }

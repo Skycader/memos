@@ -15,6 +15,7 @@ import {
   formatTime,
   planRound,
   progressOf,
+  sidePairs,
   similarity,
   postpone,
   same,
@@ -165,23 +166,59 @@ describe('schedule', () => {
   });
 
   describe('planRound', () => {
-    const card = (contents: string[], qfields?: number[]) => ({
+    const card = (contents: string[], qfields?: number[], round?: number) => ({
       contents,
-      spec: { qfields },
+      spec: { qfields, round },
+    });
+    /** the (shown > typed) pairs of the first n rounds, 1-based like the user sees them */
+    const walk = (contents: string[], n: number, qfields?: number[]) =>
+      Array.from({ length: n }, (_, round) => {
+        const plan = planRound(card(contents, qfields, round)) as { answer: number; shown: number[] };
+        return `${plan.shown.map((side) => side + 1).join('+')}>${plan.answer + 1}`;
+      });
+
+    it('is the same every time: no random number is involved', () => {
+      const first = planRound(card(['a', 'b'], undefined, 5));
+      for (let i = 0; i < 20; i++) expect(planRound(card(['a', 'b'], undefined, 5))).toEqual(first);
     });
 
-    it('with two sides one is typed and the other shown, in either direction', () => {
-      expect(planRound(card(['a', 'b']), () => 0)).toEqual({ answer: 0, shown: [1] });
-      expect(planRound(card(['a', 'b']), () => 0.99)).toEqual({ answer: 1, shown: [0] });
+    it('two sides go 1>2, 2>1 and again', () => {
+      expect(walk(['a', 'b'], 5)).toEqual(['1>2', '2>1', '1>2', '2>1', '1>2']);
+      expect(planRound(card(['a', 'b']))).toEqual({ answer: 1, shown: [0] });
     });
 
-    it('a question only side is always shown and never typed', () => {
-      const round = planRound(card(['dog', 'chien', 'pic'], [0, 2]), () => 0);
-      expect(round).toEqual({ answer: 1, shown: [0, 2] });
+    it('three sides walk all six ordered pairs, then again', () => {
+      expect(walk(['a', 'b', 'c'], 8)).toEqual(['1>2', '1>3', '2>1', '2>3', '3>1', '3>2', '1>2', '1>3']);
     });
 
-    it('a side with nothing in it is not asked', () => {
-      expect(planRound(card(['a', ' ']), () => 0.99)).toEqual({ answer: 0, shown: [1] });
+    it('four sides walk all twelve ordered pairs', () => {
+      const pairs = walk(['a', 'b', 'c', 'd'], 12);
+      expect(new Set(pairs).size).toBe(12);
+      expect(pairs.slice(0, 4)).toEqual(['1>2', '1>3', '1>4', '2>1']);
+      expect(walk(['a', 'b', 'c', 'd'], 13)[12]).toBe('1>2');
+    });
+
+    it('a question only side is always shown and never typed, the others take turns', () => {
+      expect(walk(['dog', 'chien', 'perro'], 4, [0])).toEqual(['1>3', '1>2', '1>3', '1>2']);
+      expect(walk(['dog', 'chien', 'pic'], 3, [0, 2])).toEqual(['1+3>2', '1+3>2', '1+3>2']);
+    });
+
+    it('a side with nothing in it is not asked, and the cycle is of the sides left', () => {
+      expect(walk(['a', ' ', 'c'], 4)).toEqual(['1>3', '3>1', '1>3', '3>1']);
+      expect(planRound(card(['a', ' '], undefined, 1))).toBeUndefined();
+    });
+
+    it('a missing, negative or fractional round is round 0', () => {
+      expect(planRound(card(['a', 'b']))).toEqual(planRound(card(['a', 'b'], undefined, 0)));
+      expect(planRound(card(['a', 'b'], undefined, -3))).toEqual(planRound(card(['a', 'b'], undefined, 0)));
+      expect(planRound(card(['a', 'b'], undefined, 1.9))).toEqual(planRound(card(['a', 'b'], undefined, 1)));
+      expect(planRound(card(['a', 'b'], undefined, 1))).not.toEqual(planRound(card(['a', 'b'], undefined, 0)));
+    });
+
+    it('sidePairs lists the ordered pairs, from first, then to', () => {
+      expect(sidePairs([0, 1])).toEqual([[0, 1], [1, 0]]);
+      expect(sidePairs([0, 2, 5]).length).toBe(6);
+      expect(sidePairs([3])).toEqual([]);
     });
 
     it('can not be asked without a side to type or without a side to show', () => {

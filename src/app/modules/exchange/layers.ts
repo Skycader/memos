@@ -10,9 +10,12 @@ import { Review, ReviewKind } from '../database/services/db';
 
 /** the first cell of the first row, and the version of the layout of the file */
 export const FORMAT = 'memos';
-export const VERSION = '3';
-/** the layouts that can be read: 1 has no priority cells, 1 and 2 have no keys and no history */
-export const READABLE = ['1', '2', '3'];
+export const VERSION = '4';
+/**
+ * the layouts that can be read: 1 has no priority cells, 1 and 2 have no keys and no history,
+ * 3 has a seventh cell `mode` in its review rows (read and ignored: there is one mode now)
+ */
+export const READABLE = ['1', '2', '3', '4'];
 /** the row that opens the second layer */
 export const REVIEWS = 'reviews';
 export const KINDS: ReviewKind[] = ['right', 'same', 'wrong', 'fail', 'postpone'];
@@ -24,7 +27,6 @@ export interface ReviewLine {
   kind: ReviewKind;
   rest: number;
   tip: boolean;
-  mode: Review['mode'];
 }
 
 export interface ReadFile {
@@ -64,7 +66,6 @@ export function reviewRows(reviews: Review[], keyOf: Map<string, string>): strin
       line.kind,
       String(line.rest),
       line.tip ? '1' : '0',
-      line.mode,
     ]),
   ];
 }
@@ -75,12 +76,13 @@ export function pathIsValid(path: string): boolean {
 }
 
 /** one `review` row; the values are kept as they are written, only checked */
-function readReview(row: string[], where: string, cards: Set<string>): ReviewLine {
+function readReview(row: string[], where: string, cards: Set<string>, version: string): ReviewLine {
   if (row[0] !== 'review')
     throw new Error(`${where}: after "${REVIEWS}" only review records are allowed, not "${row[0]}"`);
-  if (row.length !== 7)
-    throw new Error(`${where}: a review needs a card key, at, kind, rest, tip and mode`);
-  const [, key, at, kind, rest, tip, mode] = row;
+  /** version 3 had a seventh cell, the mode: it is not read any more, but it may be there */
+  if (row.length !== (version === '3' ? 7 : 6))
+    throw new Error(`${where}: a review needs a card key, at, kind, rest and tip`);
+  const [, key, at, kind, rest, tip] = row;
   if (!cards.has(key)) throw new Error(`${where}: the card key "${key}" is not in the file`);
   if (!/^\d+$/.test(at) || !Number.isSafeInteger(Number(at)))
     throw new Error(`${where}: bad time "${at}", a whole number of milliseconds is needed`);
@@ -88,8 +90,7 @@ function readReview(row: string[], where: string, cards: Set<string>): ReviewLin
   if (!/^-?\d+$/.test(rest) || !Number.isSafeInteger(Number(rest)))
     throw new Error(`${where}: bad rest "${rest}", a whole number of milliseconds is needed`);
   if (tip !== '0' && tip !== '1') throw new Error(`${where}: the tip is 0 or 1, not "${tip}"`);
-  if (mode !== 'type' && mode !== 'flip') throw new Error(`${where}: unknown mode "${mode}"`);
-  return { key, at: Number(at), kind: kind as ReviewKind, rest: Number(rest), tip: tip === '1', mode };
+  return { key, at: Number(at), kind: kind as ReviewKind, rest: Number(rest), tip: tip === '1' };
 }
 
 /**
@@ -105,7 +106,7 @@ export function readLayers(rows: string[][]): ReadFile {
   if (!READABLE.includes(head[1])) throw new Error(`Unsupported version of the file: "${head[1]}"`);
   /** a file of version 1 has no priority cells: the rows are widened, so the rest sees one layout */
   const old = head[1] === '1';
-  const keyed = head[1] === '3';
+  const keyed = head[1] === '3' || head[1] === '4';
 
   const result: ReadFile = { deck: [], keys: [], reviews: [] };
   /** directory key -> path; the keys of a file are all different */
@@ -129,7 +130,7 @@ export function readLayers(rows: string[][]): ReadFile {
       return;
     }
     if (inLog) {
-      result.reviews.push(readReview(row, where, cards));
+      result.reviews.push(readReview(row, where, cards, head[1]));
       return;
     }
 

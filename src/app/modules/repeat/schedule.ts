@@ -37,7 +37,7 @@ export interface Schedule {
 /** the part of a card that tells its sides apart */
 export interface Sided {
   contents: string[];
-  spec: { qfields?: number[] };
+  spec: { qfields?: number[]; round?: number };
 }
 
 /**
@@ -194,27 +194,37 @@ export function same(now: number, card: Growing): Schedule {
 }
 
 /**
- * Which side the user is asked to type, and which sides they see
- * · the side to type is one of those not marked question only, with something in it
- * · they see the question only sides; when there are none, the first of the other sides
- * @param random a number in [0, 1), to pick the side to type; given by a test
+ * Every ordered pair (from, to) of different sides, `from` first, then `to`, both ascending:
+ * two sides [0, 1] give 0>1, 1>0; three give 0>1, 0>2, 1>0, 1>2, 2>0, 2>1
+ */
+export function sidePairs(sides: number[]): [number, number][] {
+  const pairs: [number, number][] = [];
+  for (const from of sides) for (const to of sides) if (from !== to) pairs.push([from, to]);
+  return pairs;
+}
+
+/**
+ * Which side the user is asked to type, and which sides they see. Nothing is left to chance:
+ * · the askable sides are those with something in them that are not question only (`qfields`)
+ * · the card walks all ordered pairs of them (see sidePairs), at the place `spec.round` says:
+ *   pairs[round % pairs.length]; `to` is typed. The round only grows on a right answer (see tally)
+ * · they see the question only sides when there are any; else the side `from`
+ * · one askable side next to question only ones has no pair: it is always the one typed
  * @returns undefined if the card can not be asked (no side to type, or nothing to show)
  */
-export function planRound(
-  card: Sided,
-  random: () => number = Math.random
-): { answer: number; shown: number[] } | undefined {
+export function planRound(card: Sided): { answer: number; shown: number[] } | undefined {
   const marked = card.spec.qfields ?? [];
-  const typeable = card.contents
+  const askable = card.contents
     .map((_, index) => index)
     .filter((index) => !marked.includes(index) && card.contents[index].trim() !== '');
-  if (typeable.length === 0) return undefined;
+  const questions = card.contents.map((_, index) => index).filter((index) => marked.includes(index));
 
-  const answer = typeable[Math.min(typeable.length - 1, Math.floor(random() * typeable.length))];
-  const others = card.contents.map((_, index) => index).filter((index) => index !== answer);
-  const questions = others.filter((index) => marked.includes(index));
-  const shown = questions.length > 0 ? questions : others.slice(0, 1);
-  return shown.length === 0 ? undefined : { answer, shown };
+  if (askable.length === 1 && questions.length > 0) return { answer: askable[0], shown: questions };
+  const pairs = sidePairs(askable);
+  if (pairs.length === 0) return undefined;
+  const round = Math.max(0, Math.floor(card.spec.round ?? 0));
+  const [from, to] = pairs[round % pairs.length];
+  return { answer: to, shown: questions.length > 0 ? questions : [from] };
 }
 
 /**

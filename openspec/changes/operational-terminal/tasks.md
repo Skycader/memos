@@ -50,11 +50,11 @@ and `npx tsc -p tsconfig.app.json --noEmit`.
 
 ## 6. Review log, leeches, modes
 
-- [x] 6.1 `review` table (Dexie `version(4)`, `++id, card, at`): `kind`, `at`, `rest`, `tip`, `mode`; written in the same transaction as the schedule; removed with its card (`rm`, `rmdir`)
-- [x] 6.2 `stats [path]`: `today`, `7 days`, `all`: right, wrong, fail, accuracy, postponed, flip, tip; counts cards, leeches, put aside (`repeat/stats.ts`, pure)
+- [x] 6.1 `review` table (Dexie `version(4)`, `++id, card, at`): `kind`, `at`, `rest`, `tip` (no `mode`: removed with flip); written in the same transaction as the schedule; removed with its card (`rm`, `rmdir`)
+- [x] 6.2 `stats [path]`: `today`, `7 days`, `all`: right, wrong, fail, accuracy, postponed, tip (no flip column); counts cards, leeches, put aside (`repeat/stats.ts`, pure)
 - [x] 6.3 `ask flip [path]`: `/show`, `/know`, `/forgot`; `/know` needs `/show`; typed text is not an answer; logged as `flip` — **REVOKED by owner (2026-12-24):** removed completely in `openspec/changes/deterministic-side-order`; do not re-add
 - [x] 6.4 Leech: the 8th fail (`LEECH_FAILS`) tags the card `leech` and puts it aside (`spec.suspended`); `ask` and `queue` skip it; `edit <id> suspended:no|yes`; a card with the tag is not put aside again
-- [x] 6.5 Checks: `stats.spec.ts`, `queue.spec.ts`, `listing.spec.ts`, `test` (log lines, flip, stats, leech, take back, removal of lines)
+- [x] 6.5 Checks: `stats.spec.ts`, `queue.spec.ts`, `listing.spec.ts`, `test` (log lines, stats, leech, take back, removal of lines)
 - [ ] 6.6 Modes: type with N attempts (1-3), then fail
 - [ ] 6.7 Modes: choose 1 of N variants (needs distractors)
 - [ ] 6.8 Modes: a number with confirmation

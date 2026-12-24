@@ -40,4 +40,9 @@ export interface CardSPEC {
    * Set by a leech (see meta.ts) or by hand. Not set: the card is in the queue
    */
   suspended?: boolean;
+  /**
+   * The place of the card in the cycle of sides ask walks: pairs[round % pairs.length], see planRound.
+   * Grows by 1 on a right answer (/same too), never on a wrong one, /postpone, /nullify or null. Not set: 0
+   */
+  round?: number;
 }

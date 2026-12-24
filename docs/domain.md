@@ -46,8 +46,10 @@ moment it may be repeated). Everything else is computed:
 - `/postpone [time]` adds the time (10 minutes by default) to `next` only and leaves `prev`, so the
   rest grows by it. A card that is very late may still be due after it.
 - `/nullify` makes the card due at once, as a new one.
-- The side to type is picked at random among the sides that are not question only; the question
-  only sides are shown, or the first other side if there are none. Tip fields do not exist yet, so
+- The side to type is **not random**: the card walks all ordered pairs of its sides that are not
+  question only (`1>2, 2>1`; for three sides `1>2, 1>3, 2>1, 2>3, 3>1, 3>2`), at the place `spec.round`
+  says. The round goes up by one on a right answer only; a wrong answer repeats the pair. The question
+  only sides are always shown, otherwise the side before `>` is. Tip fields do not exist yet, so
   `/tip` shows the answer with its letters hidden (`Un chien` -> `U_ c____`).
 
 To set the moments by hand: `edit <card id> next:now|1m|-1m prev:...`, counted from now

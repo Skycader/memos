@@ -22,8 +22,6 @@ export interface Period {
   postponed: number;
   /** right of all attempts, 0 to 1; undefined when there was no attempt */
   accuracy?: number;
-  /** answers given in the flip mode, of all attempts */
-  flipped: number;
   /** answers given after a tip, of all attempts */
   tips: number;
 }
@@ -37,7 +35,7 @@ export function startOfDay(now: number): number {
 
 /** one row of the statistics for the lines from `since` on */
 export function summarize(name: string, reviews: Review[], since: number): Period {
-  const period: Period = { name, reviews: 0, right: 0, wrong: 0, fail: 0, postponed: 0, flipped: 0, tips: 0 };
+  const period: Period = { name, reviews: 0, right: 0, wrong: 0, fail: 0, postponed: 0, tips: 0 };
   for (const review of reviews) {
     if (review.at < since) continue;
     period.reviews++;
@@ -48,7 +46,6 @@ export function summarize(name: string, reviews: Review[], since: number): Perio
     if (review.kind === 'right' || review.kind === 'same') period.right++;
     else if (review.kind === 'wrong') period.wrong++;
     else period.fail++;
-    if (review.mode === 'flip') period.flipped++;
     if (review.tip) period.tips++;
   }
   const attempts = period.right + period.wrong + period.fail;

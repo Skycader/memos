@@ -165,8 +165,9 @@ export type Result = 'right' | 'fail';
 
 /**
  * The counters after a result. Only numbers are kept, no log of when:
- * · right: `laps` + 1, and `maxReached` becomes the new rest if that is the longest so far
- * · fail:  `fails` + 1 (the rest was lost down to zero); `laps` and `maxReached` stay
+ * · right: `laps` + 1, `round` + 1 (the next pair of sides), and `maxReached` becomes the new rest if
+ *   that is the longest so far
+ * · fail:  `fails` + 1 (the rest was lost down to zero); `laps`, `round` and `maxReached` stay
  * @param rest the rest the card got, ms (only for `right`)
  */
 export function tally(spec: CardSPEC, result: Result, rest = 0): CardSPEC {
@@ -174,6 +175,7 @@ export function tally(spec: CardSPEC, result: Result, rest = 0): CardSPEC {
   return {
     ...spec,
     laps: (spec.laps ?? 0) + 1,
+    round: (spec.round ?? 0) + 1,
     maxReached: Math.max(spec.maxReached ?? 0, Math.round(rest)),
   };
 }

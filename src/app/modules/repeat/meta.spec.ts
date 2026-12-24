@@ -137,6 +137,19 @@ describe('meta', () => {
       expect(now.maxReached).toBe(5 * HOUR);
     });
 
+    it('a right answer moves the round on by one, from 0 when there is none', () => {
+      let now = tally(spec(), 'right', HOUR);
+      expect(now.round).toBe(1);
+      now = tally(now, 'right', HOUR);
+      expect(now.round).toBe(2);
+      expect(tally(spec({ round: 7 }), 'right', HOUR).round).toBe(8);
+    });
+
+    it('a fail keeps the round, it is never reset', () => {
+      expect(tally(spec({ round: 3 }), 'fail').round).toBe(3);
+      expect('round' in tally(spec(), 'fail')).toBeFalse();
+    });
+
     it('a fail: fails + 1, laps and maxReached stay', () => {
       const before = spec({ laps: 4, maxReached: 3 * HOUR });
       const after = tally(before, 'fail');

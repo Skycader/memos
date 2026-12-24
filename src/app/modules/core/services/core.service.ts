@@ -387,16 +387,16 @@ export class CoreService {
   /**
    * Something that happened to a card in `ask`: the new schedule, the counters and one line of the
    * review log are written together, so the numbers, the schedule and the log never disagree
-   * @param result right / same: laps + 1, maxReached; fail: fails + 1 (and a leech after LEECH_FAILS)
+   * @param result right / same: laps + 1, round + 1, maxReached; fail: fails + 1 (and a leech after LEECH_FAILS)
    * @param schedule the schedule the card gets
-   * @param how what the log remembers: how it was asked, and whether a tip was used
+   * @param how what the log remembers: the time, and whether a tip was used
    * @returns the card as it is now
    */
   public async record(
     id: string,
     result: Result,
     schedule: { next: number; prev: number },
-    how: { kind?: ReviewKind; tip?: boolean; mode?: Review['mode']; at?: number } = {}
+    how: { kind?: ReviewKind; tip?: boolean; at?: number } = {}
   ): Promise<Card> {
     const at = how.at ?? Date.now();
     const done = await this.db.update.cardSpec(id, (card) => ({
@@ -407,7 +407,6 @@ export class CoreService {
         kind: how.kind ?? (result === 'fail' ? 'fail' : 'right'),
         rest: result === 'fail' ? 0 : Math.max(0, schedule.next - schedule.prev),
         tip: how.tip ?? false,
-        mode: how.mode ?? 'type',
       },
     }));
     if (done === undefined) throw new Error(`There is no card with the id ${id}`);
@@ -417,13 +416,12 @@ export class CoreService {
   /**
    * A line of the review log for something that changes nothing else: a wrong answer, a card put off
    */
-  public async logReview(id: string, kind: ReviewKind, how: { tip?: boolean; mode?: Review['mode']; at?: number } = {}): Promise<void> {
+  public async logReview(id: string, kind: ReviewKind, how: { tip?: boolean; at?: number } = {}): Promise<void> {
     const done = await this.db.update.reviewOnly(id, {
       at: how.at ?? Date.now(),
       kind,
       rest: 0,
       tip: how.tip ?? false,
-      mode: how.mode ?? 'type',
     });
     if (!done) throw new Error(`There is no card with the id ${id}`);
   }

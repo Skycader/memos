@@ -13,7 +13,6 @@ describe('stats', () => {
     kind,
     rest: 0,
     tip: false,
-    mode: 'type',
     ...extra,
   });
 
@@ -44,16 +43,16 @@ describe('stats', () => {
     expect(summarize('x', [review('right', NOW)], 0).accuracy).toBe(1);
   });
 
-  it('counts the flip answers and the answers after a tip', () => {
+  it('counts the answers after a tip, and there is no count of modes', () => {
     const log = [
-      review('right', NOW, { mode: 'flip' }),
-      review('wrong', NOW, { mode: 'flip', tip: true }),
+      review('right', NOW),
+      review('wrong', NOW, { tip: true }),
       review('right', NOW, { tip: true }),
-      review('postpone', NOW, { mode: 'flip', tip: true }),
+      review('postpone', NOW, { tip: true }),
     ];
     const row = summarize('x', log, 0);
-    expect(row.flipped).toBe(2);
     expect(row.tips).toBe(2);
+    expect('flipped' in row).toBeFalse();
   });
 
   it('periods: today starts at midnight, 7 days is today and six days before, all is everything', () => {

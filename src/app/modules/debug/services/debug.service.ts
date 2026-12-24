@@ -1825,7 +1825,7 @@ export class DebugService {
         );
 
         /**
-         * review log: every answer, wrong answer and postponing is a line, with the time, the mode
+         * review log: every answer, wrong answer and postponing is a line, with the time
          * and whether a tip was used; the log is written together with the schedule
          */
         await run('mkdir LogDir Q A');
@@ -1836,8 +1836,7 @@ export class DebugService {
           (await db.review.where('card').equals(logCard.id).toArray()).sort((a, b) => a.id! - b.id!);
         const logDue = async (restMs: number) =>
           this.core.reschedule(logCard.id, { prev: Date.now() - restMs, next: Date.now() - 1000 });
-        const logAsk = (answers: string[], mode = '') =>
-          shell.capture(mode ? `ask ${mode} LogDir` : 'ask LogDir', answers);
+        const logAsk = (answers: string[]) => shell.capture('ask LogDir', answers);
 
         await logDue(60 * MIN);
         await logAsk(['nope', '/tip', 'la']);
@@ -1850,7 +1849,6 @@ export class DebugService {
             afterType[0].rest === 0 &&
             afterType[1].kind === 'right' &&
             afterType[1].tip === true &&
-            afterType[1].mode === 'type' &&
             about(afterType[1].rest, 90 * MIN) &&
             Math.abs(afterType[1].at - Date.now()) < 5000,
           JSON.stringify(afterType)
@@ -1870,45 +1868,121 @@ export class DebugService {
           JSON.stringify(afterMore)
         );
 
+        /**
+         * there is one mode: ask flip, /show, /know, /forgot and the mode of a line are gone
+         */
         await logDue(60 * MIN);
-        const flipNoShow = await logAsk(['/know', '/exit'], 'flip');
-        const flipTyped = await logAsk(['la', '/exit'], 'flip');
-        const flipNothing = (await logs()).length;
+        const noFlip = await run('ask flip LogDir');
+        const noShow = await logAsk(['/show', '/know', '/forgot', '/exit']);
+        const askHelp = (await run('help ask')).out;
         check(
-          'ask flip: /know needs /show first, typing an answer is not accepted, and nothing is written for these',
-          flipNoShow.err.includes('/show') && flipTyped.err.includes('/show') && flipNothing === 4,
-          flipNoShow.err + flipTyped.err + flipNothing
+          'no flip: ask takes only a path, /show, /know and /forgot are not commands of the mode',
+          noFlip.err !== '' &&
+            (await run('ask a b c')).err.includes('Usage: ask [path]') &&
+            noShow.err.includes('No such command') &&
+            !askHelp.includes('flip') &&
+            !askHelp.includes('/show') &&
+            (await logs()).every((line) => !('mode' in line)),
+          noFlip.err + noShow.err
         );
-        const flipOk = await logAsk(['/show', '/forgot', '/show', '/know'], 'flip');
-        const flipLog = (await logs()).slice(4);
-        const flipCard = (await db.card.get(logCard.id as any)) as Card;
+
+        /**
+         * the order of the sides: all ordered pairs, in a fixed order, from spec.round; nothing random
+         */
+        await run('mkdir RotDir A B C');
+        const rotDir = await dirIn(root4, 'RotDir');
+        await this.core.touch(['a1', 'b1'], rotDir);
+        await this.core.touch(['x', 'y', 'z'], rotDir);
+        await this.core.touch(['q', 'p', 'r'], rotDir, [0]);
+        const rotCards = await db.card.where('owner').equals(rotDir).toArray();
+        const two = rotCards.find((card) => card.contents[0] === 'a1') as Card;
+        const three = rotCards.find((card) => card.contents[0] === 'x') as Card;
+        const quest = rotCards.find((card) => card.contents[0] === 'q') as Card;
+        const roundOf = async (card: Card) =>
+          (((await db.card.get(card.id as any)) as Card).spec.round ?? 0) as number;
+        const rotDue = (card: Card) =>
+          this.core.reschedule(card.id, { prev: Date.now() - 60 * MIN, next: Date.now() - 1000 });
+        /** answer one card with the text, the other cards of RotDir are put off first */
+        const rotAsk = async (card: Card, typed: string[]) => {
+          for (const other of rotCards)
+            if (other.id !== card.id)
+              await this.core.reschedule(other.id, { prev: Date.now(), next: Date.now() + 60 * MIN });
+          await rotDue(card);
+          return shell.capture('ask RotDir', [...typed, '/exit']);
+        };
+
+        const twoSeq: number[] = [];
+        for (const typed of ['b1', 'a1', 'b1', 'a1']) {
+          await rotAsk(two, [typed]);
+          twoSeq.push(await roundOf(two));
+        }
         check(
-          'ask flip: /show shows the answer, /forgot is a wrong answer and the card comes again, /know is a right one',
-          flipOk.out.includes('Answer: la') &&
-            flipOk.out.includes('forgot') &&
-            flipLog.length === 2 &&
-            flipLog[0].kind === 'wrong' &&
-            flipLog[0].mode === 'flip' &&
-            flipLog[1].kind === 'right' &&
-            flipLog[1].mode === 'flip' &&
-            flipCard.next > Date.now(),
-          flipOk.out + JSON.stringify(flipLog)
+          'rotation: two sides go 1>2, 2>1, 1>2, 2>1 (the typed side is 2, 1, 2, 1) and the round counts up',
+          twoSeq.join() === '1,2,3,4',
+          twoSeq.join()
         );
-        await logDue(60 * MIN);
+
+        const threeSeq: number[] = [];
+        for (const typed of ['y', 'z', 'x', 'z', 'x', 'y', 'y']) {
+          await rotAsk(three, [typed]);
+          threeSeq.push(await roundOf(three));
+        }
         check(
-          'ask flip: the help of the mode names /show, /know and /forgot; ask is described with flip',
-          (await logAsk(['/help', '/exit'], 'flip')).out.includes('/forgot') &&
-            (await run('help ask')).out.includes('ask flip')
+          'rotation: three sides walk 1>2, 1>3, 2>1, 2>3, 3>1, 3>2 and then start again',
+          threeSeq.join() === '1,2,3,4,5,6,7',
+          threeSeq.join()
         );
+
+        const questSeq: number[] = [];
+        for (const typed of ['r', 'p', 'r']) {
+          await rotAsk(quest, [typed]);
+          questSeq.push(await roundOf(quest));
+        }
+        const questShown = (await rotAsk(quest, ['/exit'])).out;
+        check(
+          'rotation: a question only side is always shown and never typed, the other two take turns',
+          questSeq.join() === '1,2,3' && questShown.includes('q'),
+          questSeq.join()
+        );
+
+        const rotBefore = await roundOf(two);
+        await rotAsk(two, ['nope', '/exit']);
+        const rotWrong = await roundOf(two);
+        await rotAsk(two, ['wrong again', '/exit']);
+        await rotAsk(two, ['/postpone 5m']);
+        const rotPostpone = await roundOf(two);
+        await rotAsk(two, ['/nullify']);
+        const rotNullify = await roundOf(two);
+        await run(`null ${two.id}`);
+        const rotNull = await roundOf(two);
+        /** the pair of round 4 is 1>2: b1 is typed; a wrong answer first changes nothing */
+        await rotAsk(two, ['a1', 'b1']);
+        check(
+          'rotation: a wrong answer, /postpone, /nullify and null keep the round; the same pair is asked until it is right',
+          rotWrong === rotBefore &&
+            rotPostpone === rotBefore &&
+            rotNullify === rotBefore &&
+            rotNull === rotBefore &&
+            (await roundOf(two)) === rotBefore + 1,
+          `${rotBefore} ${rotWrong} ${rotPostpone} ${rotNullify} ${rotNull} ${await roundOf(two)}`
+        );
+        const sameBefore = await roundOf(three);
+        await rotAsk(three, ['/same']);
+        check(
+          'rotation: /same is a right answer, the round goes on',
+          (await roundOf(three)) === sameBefore + 1
+        );
+        await run('rmdir RotDir');
 
         const logStats = (await run('stats LogDir')).out;
         const row = (name: string) => logStats.split('\n').find((line) => line.startsWith(name)) ?? '';
         check(
-          'stats: today, 7 days and all, with right, wrong, fail, accuracy, postponed, flip and tip',
-          /^period\s+right\s+wrong\s+fail\s+accuracy\s+postponed\s+flip\s+tip/m.test(logStats) &&
-            /^all\s+3\s+2\s+0\s+60%\s+1\s+2\s+1$/.test(row('all')) &&
-            /^today\s+3\s+2/.test(row('today')) &&
-            /^7 days\s+3\s+2/.test(row('7 days')) &&
+          'stats: today, 7 days and all, with right, wrong, fail, accuracy, postponed and tip, no flip column',
+          /^period\s+right\s+wrong\s+fail\s+accuracy\s+postponed\s+tip$/m.test(logStats) &&
+            !logStats.includes('flip') &&
+            /^all\s+2\s+1\s+0\s+67%\s+1\s+1$/.test(row('all')) &&
+            /^today\s+2\s+1/.test(row('today')) &&
+            /^7 days\s+2\s+1/.test(row('7 days')) &&
             logStats.includes('1 card, 0 leeches, 0 put aside'),
           logStats
         );
@@ -2170,7 +2244,7 @@ export class DebugService {
        * its path, a card its path and sides, a review line the card it belongs to
        */
       const canon = (rows: string[][]) => {
-        const file = readLayers([['memos', '3'], ...rows]);
+        const file = readLayers([['memos', '4'], ...rows]);
         const name = new Map<string, string>();
         file.deck.forEach((row, at) => {
           const key = file.keys[at];
@@ -2178,7 +2252,7 @@ export class DebugService {
         });
         return [
           ...file.deck.map((row) => JSON.stringify(row)),
-          ...file.reviews.map((line) => JSON.stringify(['review', name.get(line.key), line.at, line.kind, line.rest, line.tip, line.mode])),
+          ...file.reviews.map((line) => JSON.stringify(['review', name.get(line.key), line.at, line.kind, line.rest, line.tip])),
         ]
           .sort()
           .join('\n');
@@ -2220,7 +2294,7 @@ export class DebugService {
       );
       check(
         'export: starts with the format row, no BOM',
-        exported.text.startsWith(`memos,3,${db.name},`) && !exported.text.startsWith('﻿')
+        exported.text.startsWith(`memos,4,${db.name},`) && !exported.text.startsWith('﻿')
       );
       check(
         'export: the file is named <database>-<date>.csv',
@@ -2266,7 +2340,7 @@ export class DebugService {
       );
 
       const bad: string[] = [];
-      for (const text of ['hello,world\n', 'memos,4\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
+      for (const text of ['hello,world\n', 'memos,5\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
         try {
           await this.exchange.importCsv(text);
           bad.push(JSON.stringify(text));
@@ -2344,18 +2418,18 @@ export class DebugService {
       const xCards = await db.card.where('owner').equals(xDir).toArray();
       const xFirst = xCards.find((card) => card.contents[0] === 'xlog1') as Card;
       const xSecond = xCards.find((card) => card.contents[0] === 'xlog2') as Card;
-      await db.card.update(xFirst.id as any, { spec: { ...xFirst.spec, laps: 3, fails: 1 } });
+      await db.card.update(xFirst.id as any, { spec: { ...xFirst.spec, laps: 3, fails: 1, round: 4 } });
       const xNow = Date.now();
       /** two lines share a time: the order of the file must still be the same every time */
-      const xLines: [Card, number, 'right' | 'wrong' | 'fail' | 'postpone', number, boolean, 'type' | 'flip'][] = [
-        [xFirst, xNow - 5000, 'wrong', 0, false, 'type'],
-        [xFirst, xNow - 4000, 'right', 7200000, true, 'type'],
-        [xSecond, xNow - 3000, 'right', 60000, false, 'flip'],
-        [xFirst, xNow - 3000, 'postpone', 0, false, 'type'],
-        [xSecond, xNow - 1000, 'fail', 0, false, 'type'],
+      const xLines: [Card, number, 'right' | 'wrong' | 'fail' | 'postpone', number, boolean][] = [
+        [xFirst, xNow - 5000, 'wrong', 0, false],
+        [xFirst, xNow - 4000, 'right', 7200000, true],
+        [xSecond, xNow - 3000, 'right', 60000, false],
+        [xFirst, xNow - 3000, 'postpone', 0, false],
+        [xSecond, xNow - 1000, 'fail', 0, false],
       ];
-      for (const [card, at, kind, rest, tip, mode] of xLines)
-        await db.review.add({ card: card.id, at, kind, rest, tip, mode });
+      for (const [card, at, kind, rest, tip] of xLines)
+        await db.review.add({ card: card.id, at, kind, rest, tip });
       const xStats = async (ids: string[]) =>
         JSON.stringify(periods(await db.review.where('card').anyOf(ids).toArray(), xNow));
       const xIds = (await db.card.where('owner').equals(xDir).toArray()).map((card) => card.id);
@@ -2413,7 +2487,7 @@ export class DebugService {
         `${statsBefore} / ${await xStats(xIdsNew)}`
       );
       check(
-        'import log: at, kind, rest, tip and mode come back verbatim; a second export is the same file',
+        'import log: at, kind, rest and tip come back verbatim, the round of a card too; a second export is the same file',
         canon(mine((await this.exchange.exportCsv()).text)) === xBefore
       );
       if (shell) {
@@ -2459,7 +2533,8 @@ export class DebugService {
           xNoLog.reviewsAdded === 0 &&
           (await db.review.where('card').anyOf(xCards2.map((card) => card.id)).count()) === 0 &&
           xLaps?.spec.laps === 3 &&
-          xLaps?.spec.fails === 1,
+          xLaps?.spec.fails === 1 &&
+          xLaps?.spec.round === 4,
         JSON.stringify([xNoLog, xLaps?.spec])
       );
       await this.purge(await this.findTestRoots());
@@ -2471,15 +2546,15 @@ export class DebugService {
       const xLog = xRows.filter((row) => row[0] === 'review');
       const xKey = (xDeck.find((row) => row[0] === 'card') as string[])[1];
       const xBad: [string, string[][]][] = [
-        ['unknown card key', [...xDeck, ['reviews'], ['review', 'c99', '1', 'right', '0', '0', 'type']]],
-        ['bad kind', [...xDeck, ['reviews'], ['review', xKey, '1', 'great', '0', '0', 'type']]],
-        ['bad time', [...xDeck, ['reviews'], ['review', xKey, '1.5', 'right', '0', '0', 'type']]],
+        ['unknown card key', [...xDeck, ['reviews'], ['review', 'c99', '1', 'right', '0', '0']]],
+        ['bad kind', [...xDeck, ['reviews'], ['review', xKey, '1', 'great', '0', '0']]],
+        ['bad time', [...xDeck, ['reviews'], ['review', xKey, '1.5', 'right', '0', '0']]],
         ['bad rest', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', 'x', '0', 'type']]],
-        ['bad tip', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', 'yes', 'type']]],
-        ['bad mode', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', '0', 'listen']]],
+        ['bad tip', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', 'yes']]],
+        ['a seventh cell in version 4', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', '0', 'type']]],
         ['short row', [...xDeck, ['reviews'], ['review', xKey, '1']]],
         ['a card row after reviews', [...xDeck, ['reviews'], ...xLog.slice(0, 1), xDeck[xDeck.length - 1]]],
-        ['a good line after a bad one', [...xDeck, ['reviews'], ['review', xKey, '1', 'nope', '0', '0', 'type'], ...xLog]],
+        ['a good line after a bad one', [...xDeck, ['reviews'], ['review', xKey, '1', 'nope', '0', '0'], ...xLog]],
         ['reviews twice', [...xDeck, ['reviews'], ...xLog, ['reviews']]],
         ['a key twice', [...xDeck, xDeck[xDeck.length - 1], ['reviews'], ...xLog]],
         ['a card of an unknown directory key', [['card', 'c1', 'd99', '1', '2', '', '{"status":[[],[]]}', 'a', 'b']]],

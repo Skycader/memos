@@ -21,27 +21,11 @@ import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
 import { percent, periods } from '../../repeat/stats';
 import { renderTable } from '../services/table';
 
-/** how a card is asked: `type` the answer is typed, `flip` the user looks at it and says if they knew */
-type Mode = 'type' | 'flip';
-
 /** the commands of the mode, `/help` first; Tab completes them */
 const MODE_COMMANDS = ['/help', '/postpone', '/nullify', '/same', '/tip', '/exit'];
-const FLIP_COMMANDS = ['/help', '/show', '/know', '/forgot', '/postpone', '/nullify', '/tip', '/exit'];
 
 /** what the user can type to leave the mode, with or without the slash */
 const LEAVE = ['exit', 'done', '/exit', '/done'];
-
-const FLIP_HELP = [
-  'Think of the answer, then look at it. Commands of the mode:',
-  '  /show             show the answer',
-  '  /know             I knew it: a right answer (after /show)',
-  '  /forgot           I did not know it: a wrong answer, the card stays and is shown again',
-  '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
-  '  /nullify          start the card over, due at once',
-  '  /tip              the tip of the card, or the answer with letters hidden',
-  '  /help             this list',
-  '  /exit             leave (exit, done and Esc too)',
-].join('\n');
 
 const MODE_HELP = [
   'Type the answer and press Enter. Commands of the mode:',
@@ -61,8 +45,7 @@ function viewOf(
   card: Card,
   dir: Directory,
   round: { answer: number; shown: number[] },
-  now: number,
-  mode: Mode = 'type'
+  now: number
 ): CardView {
   const name = (index: number) => dir.fields[index] ?? `Side ${index + 1}`;
   const need = needOf(card, now);
@@ -75,7 +58,7 @@ function viewOf(
     need: `${Math.round(need * 100)}%`,
     age: formatSpan(ageOf(card, now)),
     late: need >= 1,
-    commands: mode === 'flip' ? FLIP_COMMANDS : MODE_COMMANDS,
+    commands: MODE_COMMANDS,
   };
 }
 
@@ -103,34 +86,27 @@ interface Outcome {
 
 /**
  * Show one card until it is answered, moved or the user leaves. Everything that happens to the
- * card is written to the review log (`how` says how it was asked)
+ * card is written to the review log (`how` says when, and whether a tip was used)
  */
 async function askOne(
   ctx: CommandContext,
   first: Card,
   dir: Directory,
-  round: { answer: number; shown: number[] },
-  mode: Mode = 'type'
+  round: { answer: number; shown: number[] }
 ): Promise<Outcome> {
   let card = first;
   let tip = false;
   let misses = 0;
-  /** flip: the answer was looked at, now the user says if they knew it */
-  let seen = false;
 
   for (;;) {
     const at = Date.now();
-    const line = (await ctx.prompt(viewOf(card, dir, round, at, mode))).trim();
+    const line = (await ctx.prompt(viewOf(card, dir, round, at))).trim();
     if (line === '') continue;
     if (LEAVE.includes(line.toLowerCase())) return { leave: true, misses };
-    const how = { tip, mode, at };
+    const how = { tip, at };
 
     try {
       if (!line.startsWith('/')) {
-        if (mode === 'flip') {
-          ctx.err('Flip mode: look at the answer with /show, then say /know or /forgot (type /help)');
-          continue;
-        }
         const answer = card.contents[round.answer];
         if (matches(line, answer)) {
           card = await ctx.core.record(card.id, 'right', succeed(at, card, tip), { ...how, kind: 'right' });
@@ -153,29 +129,7 @@ async function askOne(
       const [command, ...rest] = line.split(/\s+/);
       const name = command.toLowerCase();
       if (name === '/help') {
-        ctx.out(mode === 'flip' ? FLIP_HELP : MODE_HELP);
-      } else if (name === '/show' && mode === 'flip') {
-        ctx.out(`Answer: ${card.contents[round.answer]}`);
-        seen = true;
-      } else if ((name === '/know' || name === '/forgot') && mode === 'flip') {
-        if (!seen) {
-          ctx.err('Look at the answer first: /show');
-          continue;
-        }
-        if (name === '/know') {
-          card = await ctx.core.record(card.id, 'right', succeed(at, card, tip), { ...how, kind: 'right' });
-          ctx.chips([
-            { text: 'success', kind: 'ok', icon: 'check' },
-            { text: formatSpan(card.next - at), kind: 'time' },
-          ]);
-          return { leave: false, result: 'right', misses };
-        }
-        /** the same as a wrong answer typed: counted and logged, the schedule stays, the card comes again */
-        misses++;
-        await ctx.core.logReview(card.id, 'wrong', how);
-        ctx.chips([{ text: 'forgot', kind: 'err', icon: 'cross' }]);
-        seen = false;
-        tip = false;
+        ctx.out(MODE_HELP);
       } else if (name === '/tip') {
         /** the tip of the card, if it has one; else the answer with its letters hidden */
         ctx.out(`Tip: ${card.spec.tip ?? mask(card.contents[round.answer])}`);
@@ -199,7 +153,7 @@ async function askOne(
             { text: 'put aside after many fails: rewrite it, remove it, or edit <id> suspended:no', kind: 'plain' },
           ]);
         return { leave: false, result: 'moved', misses };
-      } else if (name === '/same' && mode === 'type') {
+      } else if (name === '/same') {
         card = await ctx.core.record(card.id, 'right', same(at, card), { ...how, kind: 'same' });
         ctx.chips([
           { text: 'success', kind: 'ok', icon: 'check' },
@@ -331,7 +285,7 @@ export const nullifyCommand: TerminalCommand = {
 export const ask: TerminalCommand = {
   name: 'ask',
   group: 'repeat',
-  usage: 'ask [flip] [path]',
+  usage: 'ask [path]',
   description: 'repeat the cards that are due, one by one',
   why:
     'Enters the repetition mode: shows a card that is due, you type the answer, and the card ' +
@@ -340,8 +294,6 @@ export const ask: TerminalCommand = {
   examples: [
     'ask  # the cards of this directory and of the ones below it',
     'ask French  # only the cards of French',
-    'ask flip  # look at the card, think, /show the answer and say /know or /forgot',
-    'ask flip French  # the same, only the cards of French',
     '/postpone 60m  # inside: put this card off for an hour',
     '/help  # inside: the commands of the mode',
     'exit  # inside: leave (done does the same)',
@@ -352,15 +304,14 @@ export const ask: TerminalCommand = {
     'A right answer makes the next rest twice the time the card stood since its last repeat (1.5 times after /tip): a card of 16 minutes comes back after 32; a wrong one only says how much of the right answer matches, the card stays and nothing is written',
     '/postpone moves only the next repeat; /same is a right answer that keeps the rest as it was',
     'A side that is question only is always shown and never asked to be typed',
+    'The side to type is never random: a card walks all ordered pairs of its sides, 1>2, 2>1 for two sides; 1>2, 1>3, 2>1, 2>3, 3>1, 3>2 for three (the side before > is shown, after it is typed). The place in the cycle is kept on the card (spec.round): it moves on only after a right answer (/same too), a wrong answer shows the same pair again, /postpone, /nullify and null keep it',
     'Letters are compared in any case, spaces around and between words do not count',
-    'flip: there is nothing to type: /show shows the answer, /know is a right answer (the rest grows), /forgot is a wrong one (the card stays and comes again); good for long answers, the check is your honesty',
     'Every answer, wrong one and /postpone is written to the review log (see stats); a card that was started over 8 times becomes a leech: it gets the tag leech and is put aside (suspended), out of ask and queue',
     'While the mode lasts every line is an answer or a /command, not a command of the terminal',
   ],
   async run(args, ctx) {
-    const mode: Mode = args[0]?.toLowerCase() === 'flip' ? 'flip' : 'type';
-    const rest = mode === 'flip' ? args.slice(1) : args;
-    if (rest.length > 1) throw new Error('Usage: ask [flip] [path]');
+    const rest = args;
+    if (rest.length > 1) throw new Error('Usage: ask [path]');
 
     const here = ctx.terminal.getPath();
     const target = rest.length === 1 ? await ctx.terminal.resolve(here, rest[0]) : here;
@@ -386,7 +337,7 @@ export const ask: TerminalCommand = {
         left--;
         continue;
       }
-      const outcome = await askOne(ctx, card, dir, round, mode);
+      const outcome = await askOne(ctx, card, dir, round);
       count.misses += outcome.misses;
       if (outcome.leave) break;
       if (outcome.result) count[outcome.result]++;
@@ -403,8 +354,7 @@ export const ask: TerminalCommand = {
     ]);
   },
   async complete(partial, ctx) {
-    const words = ['flip'].filter((name) => name.startsWith(partial));
-    return [...words, ...(await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx))];
+    return await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx);
   },
 };
 
@@ -415,7 +365,7 @@ export const stats: TerminalCommand = {
   description: 'how the repetition went: today, 7 days, all the time',
   why:
     'Reads the review log (every answer, wrong answer and postponing of ask) and prints how many cards were ' +
-    'answered right and wrong, the share of right answers, and how many were asked in flip mode or after a tip. ' +
+    'answered right and wrong, the share of right answers, and how many were given after a tip. ' +
     'Only reads: nothing is changed.',
   examples: [
     'stats  # the cards of this directory and of the ones below it',
@@ -423,7 +373,7 @@ export const stats: TerminalCommand = {
     'stats /  # everything',
   ],
   notes: [
-    'An attempt is an answer: right (also /same and /know), wrong (also /forgot) or a start over (/nullify); postponing is not an attempt',
+    'An attempt is an answer: right (also /same), wrong or a start over (/nullify); postponing is not an attempt',
     'accuracy = right / all attempts; a card answered right after two wrong answers is 1 right and 2 wrong',
     'today is since midnight, 7 days is today and the six days before it',
     'It also says how many cards are leeches (put aside after 8 start-overs)',
@@ -444,13 +394,12 @@ export const stats: TerminalCommand = {
       String(row.fail),
       percent(row.accuracy),
       String(row.postponed),
-      String(row.flipped),
       String(row.tips),
     ]);
     const table = renderTable(
-      ['period', 'right', 'wrong', 'fail', 'accuracy', 'postponed', 'flip', 'tip'],
+      ['period', 'right', 'wrong', 'fail', 'accuracy', 'postponed', 'tip'],
       rows,
-      ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r']
+      ['l', 'r', 'r', 'r', 'r', 'r', 'r']
     );
     const leeches = cards.filter(({ card }) => card.spec.tags?.includes(LEECH_TAG)).length;
     const aside = cards.filter(({ card }) => card.spec.suspended).length;

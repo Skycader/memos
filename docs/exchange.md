@@ -16,20 +16,20 @@ in `modules/terminal/commands/data.ts`.
 
 | First cell | Layer | Row | Cells after it |
 | --- | --- | --- | --- |
-| `memos` | 1 | format row, always first | version (`3`), database name, time of export |
+| `memos` | 1 | format row, always first | version (`4`), database name, time of export |
 | `dir` | 1 | a directory | `key` (`d1`..), `path`, `icon`, `priority`, then the names of the fields |
 | `card` | 1 | a card | `key` (`c1`..), `dirKey`, `next`, `prev`, `priority`, `spec` (JSON), then the sides |
 | `reviews` | 2 | the marker of the history, one cell | nothing; only written when there are lines |
-| `review` | 2 | one line of the review log | `cardKey`, `at`, `kind`, `rest`, `tip`, `mode` |
+| `review` | 2 | one line of the review log | `cardKey`, `at`, `kind`, `rest`, `tip` |
 
 ```
-memos,3,memos,2026-12-24T18:10:00.000Z
+memos,4,memos,2026-12-24T18:10:00.000Z
 dir,d1,French,🇫🇷,30,Original,Translation
 card,c1,d1,1792011723142,1792011723142,,"{""status"":[[],[]]}",Un chat,A cat
 dir,d2,French/Verbs,📁,,Q,A
 reviews
-review,c1,1766576400123,right,7200000,0,type
-review,c1,1766583600456,wrong,0,1,flip
+review,c1,1766576400123,right,7200000,0
+review,c1,1766583600456,wrong,0,1
 ```
 
 - `path` is the names from the root joined with `/` (`French/Verbs`). A title can not contain `/`,
@@ -46,10 +46,11 @@ review,c1,1766583600456,wrong,0,1,flip
 - `priority` is a whole number or **empty when it is not set** (the thing then goes by its directory above).
 - A `review` line is a line of the review log, the table `stats` reads: `at` is the **exact** Unix time
   in milliseconds, `kind` is `right`, `same`, `wrong`, `fail` or `postpone`, `rest` is whole
-  milliseconds (`0` for `wrong`, `fail`, `postpone`), `tip` is `1` or `0`, `mode` is `type` or `flip`.
+  milliseconds (`0` for `wrong`, `fail`, `postpone`), `tip` is `1` or `0`. There is no mode: there is one way to repeat.
   Lines are sorted by `at`, equal times by the order they were written in. No lines, no `reviews` row.
+- `spec` carries the place of the card in the cycle of sides (`round`, see [terminal.md](terminal.md)).
 - **Older files:** version 1 (no `priority` cells) and version 2 (no keys, no history) are still read,
-  without history. Only version 3 is written. A file of a newer version is refused.
+  without history; version 3 is read too, its seventh `review` cell (`mode`) is ignored. Only version 4 is written. A file of a newer version is refused.
 
 ## `export [--no-log]`
 
@@ -73,10 +74,10 @@ rolls back, so it only reports what would happen.
   file twice changes nothing the second time.
 - Directories the file does not describe but needs as parents are created plainly.
 - **The history comes along** (layer 2), in the same transaction: each `review` line goes to the new id of
-  its card, with `at`, `kind`, `rest`, `tip` and `mode` copied as they are. So `stats` after the import
+  its card, with `at`, `kind`, `rest` and `tip` copied as they are. So `stats` after the import
   says what it said before the export. The lines of a card that is **skipped** as already there are skipped
   too and counted in the report, so importing the same file twice never doubles `stats`.
-- A `review` line with a card key that is not in the file, a bad `kind`, `at`, `rest`, `tip` or `mode`, or
+- A `review` line with a card key that is not in the file, a bad `kind`, `at`, `rest` or `tip`, or
   anything but `review` rows after `reviews`, refuses the whole file: nothing is written.
 - **All or nothing:** one transaction. The whole file is also checked before anything is written; a
   file that is not a Memos CSV, has a bad path or an unknown kind of row is refused.
