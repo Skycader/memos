@@ -1,4 +1,4 @@
-import { MetaEdit, parseCoef, parseMaxInterval, parseTags } from '../../repeat/meta';
+import { MetaEdit, parseCoef, parseMaxInterval, parseSuspended, parseTags } from '../../repeat/meta';
 import { parseOffset } from '../../repeat/schedule';
 
 /**
@@ -79,14 +79,15 @@ export function parseCardEdits(words: string[]): {
   const meta: MetaEdit = {};
   let priority: number | null | undefined;
   for (const word of words) {
-    const field = /^(max|coef|tip|tags):([\s\S]*)$/.exec(word);
+    const field = /^(max|coef|tip|tags|suspended):([\s\S]*)$/.exec(word);
     if (field) {
       const [, key, value] = field;
-      const name = key === 'max' ? 'maxInterval' : (key as 'coef' | 'tip' | 'tags');
+      const name = key === 'max' ? 'maxInterval' : (key as 'coef' | 'tip' | 'tags' | 'suspended');
       if (meta[name] !== undefined) throw new Error(`${key}: is given twice`);
       if (key === 'max') meta.maxInterval = parseMaxInterval(value);
       else if (key === 'coef') meta.coef = parseCoef(value);
       else if (key === 'tip') meta.tip = value.trim() === '' ? null : value;
+      else if (key === 'suspended') meta.suspended = parseSuspended(value);
       else meta.tags = parseTags(value);
       continue;
     }

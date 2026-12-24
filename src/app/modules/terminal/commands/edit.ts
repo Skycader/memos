@@ -96,6 +96,7 @@ export const edit: TerminalCommand = {
     'edit Lzad max:1d  # card: its rest never grows past a day (30m, 2h, 01:00:00; max: removes it)',
     'edit Lzad coef:1.5  # card: its own growth instead of 2 (coef:default goes back)',
     'edit Lzad tip:`der Hund, masculine`  # card: the text /tip shows (tip: removes it)',
+    'edit Lzad suspended:yes  # card: put aside, out of ask and queue (suspended:no takes it back; a leech is put aside by itself)',
     'edit Lzad tags:#food,#street  # card: these tags exactly; tags:+food adds, tags:-food takes out, tags: clears',
     'edit German priority:30  # directory: studied before the ones with a smaller priority',
     'edit Lzad priority:50  # card: its own priority, over the one of its directory',
@@ -176,6 +177,8 @@ export const edit: TerminalCommand = {
         if (meta.coef !== undefined) note('coef', String(before.coef ?? 'default'), String(after.coef ?? 'default'));
         if (meta.tip !== undefined) note('tip', shownText(before.tip), shownText(after.tip));
         if (meta.tags !== undefined) note('tags', shownTags(before.tags), shownTags(after.tags));
+        if (meta.suspended !== undefined)
+          note('suspended', before.suspended ? 'yes' : 'no', after.suspended ? 'yes' : 'no');
       }
 
       if (priority !== undefined) {

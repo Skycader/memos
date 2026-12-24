@@ -57,6 +57,12 @@ describe('DebugService', () => {
       'meta: find #tag finds by tags',
       'ls full: the table of cards has rest, prio',
       'ls: directories and cards are two tables',
+      'review log: a wrong answer, then a right one after a tip',
+      'ask flip: /show shows the answer',
+      'stats: today, 7 days and all',
+      'leech: seven fails are only counted',
+      'leech: a card put aside is not asked',
+      'review log: rmdir removes the lines',
     ])
       expect(report).toContain('✔ ' + name);
     expect(report).toMatch(/\d+ passed, 0 failed/);

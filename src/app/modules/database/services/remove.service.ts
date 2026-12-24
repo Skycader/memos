@@ -18,7 +18,10 @@ export class RemoveService {
    * @returns 1 if there was such a card, 0 if not
    */
   public async cardById(id: string): Promise<number> {
-    return await db.card.where({ id }).delete();
+    return await db.transaction('rw', db.card, db.review, async () => {
+      await db.review.where('card').equals(id).delete();
+      return await db.card.where({ id }).delete();
+    });
   }
 
   /**
@@ -29,7 +32,7 @@ export class RemoveService {
    * and cards (in all of them); both 0 if the directory does not exist
    */
   public async dirById(id: string): Promise<Removed> {
-    return await db.transaction('rw', db.directory, db.card, async () => {
+    return await db.transaction('rw', db.directory, db.card, db.review, async () => {
       if ((await db.directory.get(id as any)) === undefined) return { dirs: 0, cards: 0 };
 
       /**
@@ -47,6 +50,8 @@ export class RemoveService {
       }
 
       const all = [...ids];
+      const gone = await db.card.where('owner').anyOf(all).primaryKeys();
+      await db.review.where('card').anyOf(gone as unknown as string[]).delete();
       const cards = await db.card.where('owner').anyOf(all).delete();
       await db.directory.bulkDelete(all as any);
       return { dirs: all.length, cards };

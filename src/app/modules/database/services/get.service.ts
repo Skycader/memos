@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { Card, db, Directory } from './db';
+import { Card, db, Directory, Review } from './db';
 
 @Injectable({
   providedIn: 'root',
@@ -12,6 +12,15 @@ export class GetService {
         owner: owner,
       })
       .toArray();
+  }
+
+  /** the lines of the review log, oldest first; from a moment on, and of the given cards if any */
+  async reviews(since = 0, cards?: string[]): Promise<Review[]> {
+    const rows = await db.review.where('at').aboveOrEqual(since).toArray();
+    const wanted = cards === undefined ? undefined : new Set(cards);
+    return rows
+      .filter((row) => wanted === undefined || wanted.has(row.card))
+      .sort((a, b) => a.at - b.at || (a.id ?? 0) - (b.id ?? 0));
   }
 
   /** every directory of the database (the queue needs them all to inherit priorities) */

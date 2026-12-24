@@ -192,6 +192,31 @@ what has one set. Stored as the optional `priority` of `Directory` and `Card` (D
 index, no upgrade needed: a missing value is "inherit"); it goes through `export` and `import`
 ([exchange.md](exchange.md)).
 
+### Review log, leeches and the flip mode
+
+**Review log.** Everything that happens to a card in `ask` is a line of the `review` table (Dexie version 4; indexed by
+`card` and `at`): `kind` (`right`, `same`, `wrong`, `fail` for /nullify, `postpone`), `at`, the `rest` the card got (0 when
+it got none), `tip` (a tip was used before it) and `mode` (`type` or `flip`). The line is written in the **same
+transaction** as the schedule and the counters of the card (`CoreService.record`), a wrong answer and a postponing are
+lines of their own (`logReview`). Removing a card or a directory removes the lines of its cards. The log only grows:
+there is no command to edit it, and `null` does not touch it. `laps`, `fails` and `maxReached` on the card are its short summary.
+
+**`stats [path]`** reads the log of the cards under the path and prints a table for `today` (since midnight), `7 days` and
+`all`: right, wrong, fail, accuracy, postponed, and how many answers were given in flip mode or after a tip. An attempt is
+an answer (right, wrong or a start over); `accuracy = right / attempts`, and postponing is not an attempt. The last line
+counts the cards, the leeches and the cards put aside. Code: `repeat/stats.ts` (pure).
+
+**`ask flip [path]`** is a mode with nothing to type: the card is shown, you think, `/show` prints the answer, then `/know`
+(a right answer: the rest grows as usual) or `/forgot` (a wrong answer: the card stays and is asked again). `/know` is
+not accepted before `/show`, and typed text is not an answer here. `/tip`, `/postpone` and `/nullify` work as in the type mode.
+The check is your own honesty, so the log marks these lines `flip` and `stats` counts them apart.
+
+**Leeches.** A card that lost its rest down to zero `LEECH_FAILS` (8) times is a leech: it gets the tag `leech` and is
+**put aside** (`spec.suspended`): `ask` and `queue` skip it (`queue` says how many are put aside), `ls full` shows `yes` under
+`aside`, `find #leech` finds it. What to do with it: rewrite it, remove it, or take it back with `edit <id> suspended:no`
+(and `suspended:yes` puts any card aside by hand). A card that already has the tag is not put aside again, so a card you
+took back stays in the queue. Counted by `fails`, that is by `/nullify` in `ask`; a wrong answer is not a fail.
+
 ### Meta fields of a card
 
 Settings and statistics that live **on the card** (in its `spec`, so they are not sides and `export`/`import`

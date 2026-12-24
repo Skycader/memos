@@ -1,7 +1,7 @@
 import { Injectable } from '@angular/core';
 import { DatabaseService } from '../../database/services/database.service';
 import { MathService } from '../../math/services/math.service';
-import { Card, Directory } from '../../database/services/db';
+import { Card, Directory, Review, ReviewKind } from '../../database/services/db';
 import { Removed } from '../../database/services/remove.service';
 import { applyPlanToCard, DirChange, DirPlan, planDirectoryEdit } from '../models/directory-edit';
 import { CardSPEC } from '../models/spec.model';
@@ -385,19 +385,56 @@ export class CoreService {
   }
 
   /**
-   * A right answer or a failure: the new schedule and the counters are written together, so the
-   * numbers never disagree with the schedule
-   * @param result right: laps + 1, maxReached; fail: fails + 1
+   * Something that happened to a card in `ask`: the new schedule, the counters and one line of the
+   * review log are written together, so the numbers, the schedule and the log never disagree
+   * @param result right / same: laps + 1, maxReached; fail: fails + 1 (and a leech after LEECH_FAILS)
    * @param schedule the schedule the card gets
+   * @param how what the log remembers: how it was asked, and whether a tip was used
    * @returns the card as it is now
    */
-  public async record(id: string, result: Result, schedule: { next: number; prev: number }): Promise<Card> {
+  public async record(
+    id: string,
+    result: Result,
+    schedule: { next: number; prev: number },
+    how: { kind?: ReviewKind; tip?: boolean; mode?: Review['mode']; at?: number } = {}
+  ): Promise<Card> {
+    const at = how.at ?? Date.now();
     const done = await this.db.update.cardSpec(id, (card) => ({
       spec: tally(card.spec, result, schedule.next - schedule.prev),
       schedule,
+      review: {
+        at,
+        kind: how.kind ?? (result === 'fail' ? 'fail' : 'right'),
+        rest: result === 'fail' ? 0 : Math.max(0, schedule.next - schedule.prev),
+        tip: how.tip ?? false,
+        mode: how.mode ?? 'type',
+      },
     }));
     if (done === undefined) throw new Error(`There is no card with the id ${id}`);
     return done.after;
+  }
+
+  /**
+   * A line of the review log for something that changes nothing else: a wrong answer, a card put off
+   */
+  public async logReview(id: string, kind: ReviewKind, how: { tip?: boolean; mode?: Review['mode']; at?: number } = {}): Promise<void> {
+    const done = await this.db.update.reviewOnly(id, {
+      at: how.at ?? Date.now(),
+      kind,
+      rest: 0,
+      tip: how.tip ?? false,
+      mode: how.mode ?? 'type',
+    });
+    if (!done) throw new Error(`There is no card with the id ${id}`);
+  }
+
+  /**
+   * The lines of the review log of the cards, in the order they happened
+   * @param since only the lines from this moment on (ms)
+   * @param cards only these cards; all of them when not given
+   */
+  public async reviews(since = 0, cards?: string[]): Promise<Review[]> {
+    return await this.db.get.reviews(since, cards);
   }
 
   /**

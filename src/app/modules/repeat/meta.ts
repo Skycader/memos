@@ -8,6 +8,12 @@ import { DAY, HOUR, MINUTE, parseSpan } from './schedule';
  * Pure: no Angular, no Dexie.
  */
 
+/** a card that was started over this many times is a leech: it takes time and gives little */
+export const LEECH_FAILS = 8;
+
+/** the tag a leech gets */
+export const LEECH_TAG = 'leech';
+
 /** the largest own growth: more is certainly a typo */
 export const COEF_MAX = 100;
 
@@ -104,6 +110,19 @@ export interface MetaEdit {
   /** the text of the tip; null (typed as nothing) takes it away */
   tip?: string | null;
   tags?: TagsEdit;
+  /** true puts the card aside (out of the queue), false takes it back */
+  suspended?: boolean;
+}
+
+/**
+ * `suspended:yes` / `no` (also on, off, true, false, 1, 0); nothing is not a value
+ * @throws Error on anything else
+ */
+export function parseSuspended(text: string): boolean {
+  const value = text.trim().toLowerCase();
+  if (['yes', 'on', 'true', '1'].includes(value)) return true;
+  if (['no', 'off', 'false', '0'].includes(value)) return false;
+  throw new Error(`suspended: is yes or no, not "${text}"`);
 }
 
 /**
@@ -125,7 +144,20 @@ export function applyMeta(spec: CardSPEC, edit: MetaEdit): CardSPEC {
     if (tags.length > 0) next.tags = tags;
     else delete next.tags;
   }
+  if (edit.suspended === true) next.suspended = true;
+  else if (edit.suspended === false) delete next.suspended;
   return next;
+}
+
+/**
+ * A card that failed LEECH_FAILS times (or more) becomes a leech: it gets the tag `leech` and is
+ * put aside (`suspended`), so it stops taking the time of the queue until the user rewrites it,
+ * removes it or takes it back (`edit <id> suspended:no`). A card that already has the tag is not
+ * put aside again: whoever took it back keeps it in the queue
+ */
+export function markLeech(spec: CardSPEC): CardSPEC {
+  if ((spec.fails ?? 0) < LEECH_FAILS || spec.tags?.includes(LEECH_TAG)) return spec;
+  return { ...spec, tags: applyTags(spec.tags, { add: [LEECH_TAG] }), suspended: true };
 }
 
 /** what happened to a card in `ask` that the counters count */
@@ -138,7 +170,7 @@ export type Result = 'right' | 'fail';
  * @param rest the rest the card got, ms (only for `right`)
  */
 export function tally(spec: CardSPEC, result: Result, rest = 0): CardSPEC {
-  if (result === 'fail') return { ...spec, fails: (spec.fails ?? 0) + 1 };
+  if (result === 'fail') return markLeech({ ...spec, fails: (spec.fails ?? 0) + 1 });
   return {
     ...spec,
     laps: (spec.laps ?? 0) + 1,

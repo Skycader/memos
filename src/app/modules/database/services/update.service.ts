@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { Card, Directory } from './db';
+import { Card, Directory, Review } from './db';
 import { db } from './db';
 
 @Injectable({
@@ -55,15 +55,33 @@ export class UpdateService {
    */
   public async cardSpec(
     id: string,
-    change: (card: Card) => { spec: Card['spec']; schedule?: { next: number; prev: number } }
+    change: (card: Card) => {
+      spec: Card['spec'];
+      schedule?: { next: number; prev: number };
+      /** a line of the review log, written in the same transaction */
+      review?: Omit<Review, 'id' | 'card'>;
+    }
   ): Promise<{ before: Card; after: Card } | undefined> {
-    return await db.transaction('rw', db.card, async () => {
+    return await db.transaction('rw', db.card, db.review, async () => {
       const before = await db.card.get(id as any);
       if (before === undefined) return undefined;
-      const { spec, schedule } = change({ ...before, spec: { ...before.spec } });
+      const { spec, schedule, review } = change({ ...before, spec: { ...before.spec } });
       const patch = { spec, ...(schedule ?? {}) };
       await db.card.update(id as any, patch);
+      if (review) await db.review.add({ ...review, card: id });
       return { before, after: { ...before, ...patch } };
+    });
+  }
+
+  /**
+   * Write one line of the review log for a card that changes nothing else (a wrong answer)
+   * @returns false if there is no such card
+   */
+  public async reviewOnly(id: string, review: Omit<Review, 'id' | 'card'>): Promise<boolean> {
+    return await db.transaction('rw', db.card, db.review, async () => {
+      if ((await db.card.get(id as any)) === undefined) return false;
+      await db.review.add({ ...review, card: id });
+      return true;
     });
   }
 

@@ -11,12 +11,19 @@ import { HOUR, MINUTE } from './schedule';
 
 describe('queue', () => {
   const NOW = 1000000000000;
-  const make = (id: string, prev: number, next: number, contents = ['Q', 'A'], qfields?: number[]) => ({
+  const make = (
+    id: string,
+    prev: number,
+    next: number,
+    contents = ['Q', 'A'],
+    qfields?: number[],
+    suspended?: boolean
+  ) => ({
     id,
     prev,
     next,
     contents,
-    spec: { qfields },
+    spec: { qfields, suspended } as { qfields?: number[]; suspended?: boolean },
   });
 
   it('lists only the due cards, the most needed first', () => {
@@ -68,6 +75,15 @@ describe('queue', () => {
     expect(table).toContain('showing 2 of 3 due');
     expect(table.split('\n')[0]).toContain('question');
     expect(table).toContain('00:01:00');
+  });
+
+  it('a card that is put aside (suspended) is never in the queue', () => {
+    const items = [
+      { card: make('a', NOW - 4 * HOUR, NOW - HOUR, ['Q', 'A'], undefined, true) },
+      { card: make('b', NOW - 4 * HOUR, NOW - HOUR, ['Q', 'A'], undefined, false) },
+      { card: make('c', NOW - 4 * HOUR, NOW - HOUR) },
+    ];
+    expect(dueOrder(items, NOW).map((item) => item.card.id)).toEqual(['b', 'c']);
   });
 
   describe('priority', () => {

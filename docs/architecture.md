@@ -49,6 +49,7 @@ Dexie versions live in `AppDB` (`db.ts`). Never edit an old `version(n)`, add a 
 Indexes over arrays (`fields`, `contents`) were dropped in v2: they were never searched by.
 v3 adds the optional `priority` to `Directory` and `Card` (not indexed, so the stores are the same
 and no upgrade function is needed: a record without it means "inherit"). Old versions are never edited.
+v4 adds the `review` table (`++id, card, at`): the review log, see [terminal.md](terminal.md).
 
 ## Settings
 

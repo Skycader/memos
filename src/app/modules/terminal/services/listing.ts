@@ -62,7 +62,7 @@ export function cardTable(cards: Card[], fields: string[], now: number, full = f
     ...names,
     'next',
     ...(full
-      ? ['rest', 'prio', 'max', 'coef', 'laps', 'fails', 'best', 'tags', 'tip']
+      ? ['rest', 'prio', 'max', 'coef', 'laps', 'fails', 'best', 'tags', 'tip', 'aside']
       : withPriority
         ? ['prio']
         : []),
@@ -83,6 +83,7 @@ export function cardTable(cards: Card[], fields: string[], now: number, full = f
           span(card.spec.maxReached),
           card.spec.tags?.length ? card.spec.tags.map((tag) => '#' + tag).join(' ') : NONE,
           card.spec.tip ?? NONE,
+          card.spec.suspended ? 'yes' : NONE,
         ]
       : withPriority
         ? [card.priority === undefined ? NONE : String(card.priority)]

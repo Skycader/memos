@@ -86,11 +86,11 @@ describe('listing', () => {
     it('full adds the rest, the meta fields and the counters; what is not set is a dash', () => {
       const plain = cardTable([card()], ['A', 'B'], NOW, true);
       expect(plain[2].split(/\s+/)).toEqual([
-        'id', 'A', 'B', 'next', 'rest', 'prio', 'max', 'coef', 'laps', 'fails', 'best', 'tags', 'tip',
+        'id', 'A', 'B', 'next', 'rest', 'prio', 'max', 'coef', 'laps', 'fails', 'best', 'tags', 'tip', 'aside',
       ]);
-      /** id, two sides (2 words each), next (2 words), then: rest prio max coef laps fails best tags tip */
+      /** id, two sides (2 words each), next (2 words), then: rest prio max coef laps fails best tags tip aside */
       expect(plain[4].split(/\s+/)).toEqual([
-        'aB3x', 'Un', 'chat', 'A', 'cat', 'in', '00:01:00', '00:02:00', '-', '-', '-', '0', '0', '-', '-', '-',
+        'aB3x', 'Un', 'chat', 'A', 'cat', 'in', '00:01:00', '00:02:00', '-', '-', '-', '0', '0', '-', '-', '-', '-',
       ]);
     });
 
@@ -118,6 +118,11 @@ describe('listing', () => {
       for (const part of ['01:00:00', '1.5', '03:00:00', '#food #street', 'der Hund', '30', '7', '2'])
         expect(row).toContain(part);
       expect(row).toContain('00:02:00');
+    });
+
+    it('full says yes under aside for a card that is put aside, and shows it', () => {
+      const lines = cardTable([card({}, { suspended: true, tags: ['leech'] })], ['A', 'B'], NOW, true);
+      expect(lines[4]).toMatch(/#leech\s+-\s+yes$/);
     });
 
     it('cuts a long side and a long tip, keeps the table in line', () => {

@@ -69,18 +69,18 @@ comes with a check in `test`.
 
 - A pure function `schedule(card, grade, now, { tipsUsed })` with no dependencies, covered
   by `test`. Start with SM-2; FSRS may come later.
-- A review log (a separate `review` table): without it there are no statistics and no FSRS.
+- ~~A review log (a separate `review` table)~~ (done, Dexie v4: `stats`, written together with the schedule). FSRS can now be built on it.
 - The price of a tip as a setting: for example the growth factor 2 -> 1.5
   (per directory or global).
 - The `study` command: today's queue, show the sides, answer, grade, a key for the tip.
 
 ## 3. Better learning
 
-- Modes: flip, or type the answer with a forgiving check (case, accents).
+- Modes: ~~flip~~ (done: `ask flip`), ~~type the answer with a forgiving check~~ (done). To do: N attempts, choose 1 of N, a number, listening.
 - Directions: `original -> translation` and back as separate states of one card
   (`spec.status` already has room for it).
-- Daily limits, leeches (cards that are always forgotten), `maxInterval`.
-- Search and organisation: ~~`find`~~ (done: `find [-c <directory>] <text>`), ~~`mv`~~ (done), tags. No `cp`: cards are flashcards, not files.
+- Daily limits. ~~Leeches~~ (done: 8 start-overs tag the card `leech` and put it aside), ~~`maxInterval`~~ (done).
+- Search and organisation: ~~`find`~~ (done: `find [-c <directory>] [-f] <text>`, `find #tag`), ~~`mv`~~ (done), ~~tags~~ (done). No `cp`: cards are flashcards, not files.
 
 ## 4. Safety of data
 

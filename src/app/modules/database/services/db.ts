@@ -26,9 +26,34 @@ export interface Card {
   priority?: number;
 }
 
+/** what happened to a card in a round of repetition */
+export type ReviewKind = 'right' | 'same' | 'fail' | 'wrong' | 'postpone';
+
+/**
+ * One line of the review log: something that happened to a card while it was asked. The log only
+ * grows (a card removed takes its lines with it); the counters on the card (laps, fails) are its
+ * short summary, this is the long one, with the time
+ */
+export interface Review {
+  /** the number of the line, given by the database */
+  id?: number;
+  /** the id of the card */
+  card: string;
+  /** when, ms */
+  at: number;
+  kind: ReviewKind;
+  /** the rest the card got after it, ms; 0 if there is none (wrong, fail) */
+  rest: number;
+  /** a tip was used before the answer */
+  tip: boolean;
+  /** how it was asked: type (the answer is typed), flip (the user says if they knew it) */
+  mode: 'type' | 'flip';
+}
+
 export class AppDB extends Dexie {
   directory!: Table<Directory, number>;
   card!: Table<Card, number>;
+  review!: Table<Review, number>;
 
   constructor(name = 'memos') {
     super(name);
@@ -58,6 +83,14 @@ export class AppDB extends Dexie {
     this.version(3).stores({
       directory: 'id, owner, icon, title, [owner+title]',
       card: 'id, owner',
+    });
+
+    /**
+     * v4: the review log. `card` and `at` are indexed: a card removed deletes its lines by `card`,
+     * and a statistics of a period reads by `at`. The other tables are as in v3
+     */
+    this.version(4).stores({
+      review: '++id, card, at',
     });
   }
 }

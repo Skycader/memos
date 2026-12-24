@@ -35,4 +35,9 @@ export interface CardSPEC {
    * The longest rest the card ever had, ms. Never made smaller. Not set: 0
    */
   maxReached?: number;
+  /**
+   * The card is put aside: it is never in the queue (ask, queue) until it is taken back.
+   * Set by a leech (see meta.ts) or by hand. Not set: the card is in the queue
+   */
+  suspended?: boolean;
 }

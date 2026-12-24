@@ -16,13 +16,32 @@ import {
 } from '../../repeat/schedule';
 import { CardView, Chip, CommandContext, TerminalCommand } from './command';
 import { cd } from './navigation';
+import { LEECH_TAG } from '../../repeat/meta';
 import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
+import { percent, periods } from '../../repeat/stats';
+import { renderTable } from '../services/table';
+
+/** how a card is asked: `type` the answer is typed, `flip` the user looks at it and says if they knew */
+type Mode = 'type' | 'flip';
 
 /** the commands of the mode, `/help` first; Tab completes them */
 const MODE_COMMANDS = ['/help', '/postpone', '/nullify', '/same', '/tip', '/exit'];
+const FLIP_COMMANDS = ['/help', '/show', '/know', '/forgot', '/postpone', '/nullify', '/tip', '/exit'];
 
 /** what the user can type to leave the mode, with or without the slash */
 const LEAVE = ['exit', 'done', '/exit', '/done'];
+
+const FLIP_HELP = [
+  'Think of the answer, then look at it. Commands of the mode:',
+  '  /show             show the answer',
+  '  /know             I knew it: a right answer (after /show)',
+  '  /forgot           I did not know it: a wrong answer, the card stays and is shown again',
+  '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
+  '  /nullify          start the card over, due at once',
+  '  /tip              the tip of the card, or the answer with letters hidden',
+  '  /help             this list',
+  '  /exit             leave (exit, done and Esc too)',
+].join('\n');
 
 const MODE_HELP = [
   'Type the answer and press Enter. Commands of the mode:',
@@ -42,7 +61,8 @@ function viewOf(
   card: Card,
   dir: Directory,
   round: { answer: number; shown: number[] },
-  now: number
+  now: number,
+  mode: Mode = 'type'
 ): CardView {
   const name = (index: number) => dir.fields[index] ?? `Side ${index + 1}`;
   const need = needOf(card, now);
@@ -55,7 +75,7 @@ function viewOf(
     need: `${Math.round(need * 100)}%`,
     age: formatSpan(ageOf(card, now)),
     late: need >= 1,
-    commands: MODE_COMMANDS,
+    commands: mode === 'flip' ? FLIP_COMMANDS : MODE_COMMANDS,
   };
 }
 
@@ -68,7 +88,8 @@ async function dueCards(ctx: CommandContext, owner: string, now: number) {
   const priorities = await ctx.core.priorities();
   const due = dueOrder(all.map(({ card, dir }) => ({ card, dir })), now, priorities);
   const soon = all.filter(({ card }) => card.next > now).map(({ card }) => card.next);
-  return { total: all.length, due, nextAt: soon.length ? Math.min(...soon) : undefined, priorities };
+  const aside = all.filter(({ card }) => card.spec.suspended).length;
+  return { total: all.length, due, nextAt: soon.length ? Math.min(...soon) : undefined, priorities, aside };
 }
 
 /** how a round of one card went */
@@ -81,29 +102,38 @@ interface Outcome {
 }
 
 /**
- * Show one card until it is answered, moved or the user leaves
+ * Show one card until it is answered, moved or the user leaves. Everything that happens to the
+ * card is written to the review log (`how` says how it was asked)
  */
 async function askOne(
   ctx: CommandContext,
   first: Card,
   dir: Directory,
-  round: { answer: number; shown: number[] }
+  round: { answer: number; shown: number[] },
+  mode: Mode = 'type'
 ): Promise<Outcome> {
   let card = first;
   let tip = false;
   let misses = 0;
+  /** flip: the answer was looked at, now the user says if they knew it */
+  let seen = false;
 
   for (;;) {
     const at = Date.now();
-    const line = (await ctx.prompt(viewOf(card, dir, round, at))).trim();
+    const line = (await ctx.prompt(viewOf(card, dir, round, at, mode))).trim();
     if (line === '') continue;
     if (LEAVE.includes(line.toLowerCase())) return { leave: true, misses };
+    const how = { tip, mode, at };
 
     try {
       if (!line.startsWith('/')) {
+        if (mode === 'flip') {
+          ctx.err('Flip mode: look at the answer with /show, then say /know or /forgot (type /help)');
+          continue;
+        }
         const answer = card.contents[round.answer];
         if (matches(line, answer)) {
-          card = await ctx.core.record(card.id, 'right', succeed(at, card, tip));
+          card = await ctx.core.record(card.id, 'right', succeed(at, card, tip), { ...how, kind: 'right' });
           ctx.chips([
             { text: 'success', kind: 'ok', icon: 'check' },
             { text: formatSpan(card.next - at), kind: 'time' },
@@ -112,6 +142,7 @@ async function askOne(
         }
         /** only said: the schedule stays, the card stays, and the right answer is not shown */
         misses++;
+        await ctx.core.logReview(card.id, 'wrong', how);
         ctx.chips([
           { text: 'wrong', kind: 'err', icon: 'cross' },
           { text: `${Math.round(similarity(line, answer) * 100)}% of the right answer`, kind: 'plain' },
@@ -120,27 +151,56 @@ async function askOne(
       }
 
       const [command, ...rest] = line.split(/\s+/);
-      if (command.toLowerCase() === '/help') {
-        ctx.out(MODE_HELP);
-      } else if (command.toLowerCase() === '/tip') {
+      const name = command.toLowerCase();
+      if (name === '/help') {
+        ctx.out(mode === 'flip' ? FLIP_HELP : MODE_HELP);
+      } else if (name === '/show' && mode === 'flip') {
+        ctx.out(`Answer: ${card.contents[round.answer]}`);
+        seen = true;
+      } else if ((name === '/know' || name === '/forgot') && mode === 'flip') {
+        if (!seen) {
+          ctx.err('Look at the answer first: /show');
+          continue;
+        }
+        if (name === '/know') {
+          card = await ctx.core.record(card.id, 'right', succeed(at, card, tip), { ...how, kind: 'right' });
+          ctx.chips([
+            { text: 'success', kind: 'ok', icon: 'check' },
+            { text: formatSpan(card.next - at), kind: 'time' },
+          ]);
+          return { leave: false, result: 'right', misses };
+        }
+        /** the same as a wrong answer typed: counted and logged, the schedule stays, the card comes again */
+        misses++;
+        await ctx.core.logReview(card.id, 'wrong', how);
+        ctx.chips([{ text: 'forgot', kind: 'err', icon: 'cross' }]);
+        seen = false;
+        tip = false;
+      } else if (name === '/tip') {
         /** the tip of the card, if it has one; else the answer with its letters hidden */
         ctx.out(`Tip: ${card.spec.tip ?? mask(card.contents[round.answer])}`);
         tip = true;
-      } else if (command.toLowerCase() === '/postpone') {
+      } else if (name === '/postpone') {
         const span = rest.length ? parseSpan(rest.join('')) : DEFAULT_POSTPONE;
         card = await ctx.core.reschedule(card.id, postpone(card, span));
+        await ctx.core.logReview(card.id, 'postpone', how);
         ctx.chips([
           { text: 'moved', kind: 'warn', icon: 'move' },
           { text: formatSpan(card.next - at), kind: 'time' },
         ]);
         return { leave: false, result: 'moved', misses };
-      } else if (command.toLowerCase() === '/nullify') {
+      } else if (name === '/nullify') {
         /** the rest is lost down to zero: that is a fail */
-        card = await ctx.core.record(card.id, 'fail', nullify(at));
+        card = await ctx.core.record(card.id, 'fail', nullify(at), { ...how, kind: 'fail' });
         ctx.out('Started over: the card is due at once');
+        if (card.spec.suspended)
+          ctx.chips([
+            { text: 'leech', kind: 'warn', icon: 'move' },
+            { text: 'put aside after many fails: rewrite it, remove it, or edit <id> suspended:no', kind: 'plain' },
+          ]);
         return { leave: false, result: 'moved', misses };
-      } else if (command.toLowerCase() === '/same') {
-        card = await ctx.core.record(card.id, 'right', same(at, card));
+      } else if (name === '/same' && mode === 'type') {
+        card = await ctx.core.record(card.id, 'right', same(at, card), { ...how, kind: 'same' });
         ctx.chips([
           { text: 'success', kind: 'ok', icon: 'check' },
           { text: formatSpan(card.next - at), kind: 'time' },
@@ -181,7 +241,7 @@ export const queue: TerminalCommand = {
     const target = path !== undefined ? await ctx.terminal.resolve(here, path) : here;
     const owner = target.at(-1)?.id ?? '/';
     const now = Date.now();
-    const { total, due, nextAt, priorities } = await dueCards(ctx, owner, now);
+    const { total, due, nextAt, priorities, aside } = await dueCards(ctx, owner, now);
 
     const chips: Chip[] = [
       { text: `due: ${due.length}`, kind: due.length > 0 ? 'warn' : 'dim' },
@@ -193,6 +253,7 @@ export const queue: TerminalCommand = {
     ctx.chips(chips);
 
     if (limit > 0 && due.length > 0) ctx.out(queueTable(due, limit, now, priorities));
+    if (aside > 0) ctx.out(`${aside} card${aside === 1 ? ' is' : 's are'} put aside (suspended), see ls full`);
   },
   async complete(partial, ctx) {
     const words = ['full'].filter((name) => name.startsWith(partial));
@@ -270,7 +331,7 @@ export const nullifyCommand: TerminalCommand = {
 export const ask: TerminalCommand = {
   name: 'ask',
   group: 'repeat',
-  usage: 'ask [path]',
+  usage: 'ask [flip] [path]',
   description: 'repeat the cards that are due, one by one',
   why:
     'Enters the repetition mode: shows a card that is due, you type the answer, and the card ' +
@@ -279,6 +340,8 @@ export const ask: TerminalCommand = {
   examples: [
     'ask  # the cards of this directory and of the ones below it',
     'ask French  # only the cards of French',
+    'ask flip  # look at the card, think, /show the answer and say /know or /forgot',
+    'ask flip French  # the same, only the cards of French',
     '/postpone 60m  # inside: put this card off for an hour',
     '/help  # inside: the commands of the mode',
     'exit  # inside: leave (done does the same)',
@@ -290,13 +353,17 @@ export const ask: TerminalCommand = {
     '/postpone moves only the next repeat; /same is a right answer that keeps the rest as it was',
     'A side that is question only is always shown and never asked to be typed',
     'Letters are compared in any case, spaces around and between words do not count',
+    'flip: there is nothing to type: /show shows the answer, /know is a right answer (the rest grows), /forgot is a wrong one (the card stays and comes again); good for long answers, the check is your honesty',
+    'Every answer, wrong one and /postpone is written to the review log (see stats); a card that was started over 8 times becomes a leech: it gets the tag leech and is put aside (suspended), out of ask and queue',
     'While the mode lasts every line is an answer or a /command, not a command of the terminal',
   ],
   async run(args, ctx) {
-    if (args.length > 1) throw new Error('Usage: ask [path]');
+    const mode: Mode = args[0]?.toLowerCase() === 'flip' ? 'flip' : 'type';
+    const rest = mode === 'flip' ? args.slice(1) : args;
+    if (rest.length > 1) throw new Error('Usage: ask [flip] [path]');
 
     const here = ctx.terminal.getPath();
-    const target = args.length === 1 ? await ctx.terminal.resolve(here, args[0]) : here;
+    const target = rest.length === 1 ? await ctx.terminal.resolve(here, rest[0]) : here;
     const owner = target.at(-1)?.id ?? '/';
     const now = Date.now();
     const { total, due, nextAt } = await dueCards(ctx, owner, now);
@@ -319,7 +386,7 @@ export const ask: TerminalCommand = {
         left--;
         continue;
       }
-      const outcome = await askOne(ctx, card, dir, round);
+      const outcome = await askOne(ctx, card, dir, round, mode);
       count.misses += outcome.misses;
       if (outcome.leave) break;
       if (outcome.result) count[outcome.result]++;
@@ -334,6 +401,66 @@ export const ask: TerminalCommand = {
       { text: `${count.moved} moved`, kind: tone(count.moved, 'warn'), icon: 'move' },
       { text: `${left} left`, kind: left > 0 ? 'plain' : 'dim', icon: 'left' },
     ]);
+  },
+  async complete(partial, ctx) {
+    const words = ['flip'].filter((name) => name.startsWith(partial));
+    return [...words, ...(await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx))];
+  },
+};
+
+export const stats: TerminalCommand = {
+  name: 'stats',
+  group: 'repeat',
+  usage: 'stats [path]',
+  description: 'how the repetition went: today, 7 days, all the time',
+  why:
+    'Reads the review log (every answer, wrong answer and postponing of ask) and prints how many cards were ' +
+    'answered right and wrong, the share of right answers, and how many were asked in flip mode or after a tip. ' +
+    'Only reads: nothing is changed.',
+  examples: [
+    'stats  # the cards of this directory and of the ones below it',
+    'stats French  # only French',
+    'stats /  # everything',
+  ],
+  notes: [
+    'An attempt is an answer: right (also /same and /know), wrong (also /forgot) or a start over (/nullify); postponing is not an attempt',
+    'accuracy = right / all attempts; a card answered right after two wrong answers is 1 right and 2 wrong',
+    'today is since midnight, 7 days is today and the six days before it',
+    'It also says how many cards are leeches (put aside after 8 start-overs)',
+  ],
+  async run(args, ctx) {
+    if (args.length > 1) throw new Error('Usage: stats [path]');
+    const here = ctx.terminal.getPath();
+    const target = args.length === 1 ? await ctx.terminal.resolve(here, args[0]) : here;
+    const owner = target.at(-1)?.id ?? '/';
+    const cards = await ctx.core.cardsUnder(owner);
+    const log = await ctx.core.reviews(0, cards.map(({ card }) => card.id));
+    const now = Date.now();
+
+    const rows = periods(log, now).map((row) => [
+      row.name,
+      String(row.right),
+      String(row.wrong),
+      String(row.fail),
+      percent(row.accuracy),
+      String(row.postponed),
+      String(row.flipped),
+      String(row.tips),
+    ]);
+    const table = renderTable(
+      ['period', 'right', 'wrong', 'fail', 'accuracy', 'postponed', 'flip', 'tip'],
+      rows,
+      ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r']
+    );
+    const leeches = cards.filter(({ card }) => card.spec.tags?.includes(LEECH_TAG)).length;
+    const aside = cards.filter(({ card }) => card.spec.suspended).length;
+    ctx.out(
+      [
+        ...table,
+        '',
+        `${cards.length} card${cards.length === 1 ? '' : 's'}, ${leeches} leech${leeches === 1 ? '' : 'es'}, ${aside} put aside`,
+      ].join('\n')
+    );
   },
   async complete(partial, ctx) {
     return await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx);

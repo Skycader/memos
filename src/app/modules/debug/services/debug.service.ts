@@ -1790,11 +1790,11 @@ export class DebugService {
         const otherRow = fullRows.find((line) => line.startsWith(otherCard.id)) ?? '';
         check(
           'ls full: the table of cards has rest, prio, max, coef, laps, fails, best, tags and tip; f is the same',
-          /\bprio\s+max\s+coef\s+laps\s+fails\s+best\s+tags\s+tip$/.test(fullHead) &&
+          /\bprio\s+max\s+coef\s+laps\s+fails\s+best\s+tags\s+tip\s+aside$/.test(fullHead) &&
             /\b7\s+01:00:00\s+1\.5\s+\d+\s+1\s/.test(fullRow) &&
             fullRow.includes('#food #night') &&
-            fullRow.endsWith('a tip') &&
-            /-\s+-\s+-\s+0\s+0\s+-\s+(#food|-)\s+-$/.test(otherRow) &&
+            /a tip\s+-$/.test(fullRow) &&
+            /-\s+-\s+-\s+0\s+0\s+-\s+(#food|-)\s+-\s+-$/.test(otherRow) &&
             lsShort === lsFull,
           lsFull
         );
@@ -1820,6 +1820,168 @@ export class DebugService {
         check(
           'meta: the help of edit and find tell about coef: and #tags',
           (await run('help edit')).out.includes('coef:1.5') && (await run('help find')).out.includes('find #food')
+        );
+
+        /**
+         * review log: every answer, wrong answer and postponing is a line, with the time, the mode
+         * and whether a tip was used; the log is written together with the schedule
+         */
+        await run('mkdir LogDir Q A');
+        const logDir = await dirIn(root4, 'LogDir');
+        await this.core.touch(['lq', 'la'], logDir, [0]);
+        const logCard = (await db.card.where('owner').equals(logDir).toArray())[0];
+        const logs = async () =>
+          (await db.review.where('card').equals(logCard.id).toArray()).sort((a, b) => a.id! - b.id!);
+        const logDue = async (restMs: number) =>
+          this.core.reschedule(logCard.id, { prev: Date.now() - restMs, next: Date.now() - 1000 });
+        const logAsk = (answers: string[], mode = '') =>
+          shell.capture(mode ? `ask ${mode} LogDir` : 'ask LogDir', answers);
+
+        await logDue(60 * MIN);
+        await logAsk(['nope', '/tip', 'la']);
+        const afterType = await logs();
+        check(
+          'review log: a wrong answer, then a right one after a tip: two lines, with the tip and the rest',
+          afterType.length === 2 &&
+            afterType[0].kind === 'wrong' &&
+            afterType[0].tip === false &&
+            afterType[0].rest === 0 &&
+            afterType[1].kind === 'right' &&
+            afterType[1].tip === true &&
+            afterType[1].mode === 'type' &&
+            about(afterType[1].rest, 90 * MIN) &&
+            Math.abs(afterType[1].at - Date.now()) < 5000,
+          JSON.stringify(afterType)
+        );
+
+        await logDue(60 * MIN);
+        await logAsk(['/same']);
+        await logDue(60 * MIN);
+        await logAsk(['/postpone 5m']);
+        const afterMore = (await logs()).slice(2);
+        check(
+          'review log: /same is a line of its own kind, /postpone is a line with no rest',
+          afterMore.length === 2 &&
+            afterMore[0].kind === 'same' &&
+            afterMore[1].kind === 'postpone' &&
+            afterMore[1].rest === 0,
+          JSON.stringify(afterMore)
+        );
+
+        await logDue(60 * MIN);
+        const flipNoShow = await logAsk(['/know', '/exit'], 'flip');
+        const flipTyped = await logAsk(['la', '/exit'], 'flip');
+        const flipNothing = (await logs()).length;
+        check(
+          'ask flip: /know needs /show first, typing an answer is not accepted, and nothing is written for these',
+          flipNoShow.err.includes('/show') && flipTyped.err.includes('/show') && flipNothing === 4,
+          flipNoShow.err + flipTyped.err + flipNothing
+        );
+        const flipOk = await logAsk(['/show', '/forgot', '/show', '/know'], 'flip');
+        const flipLog = (await logs()).slice(4);
+        const flipCard = (await db.card.get(logCard.id as any)) as Card;
+        check(
+          'ask flip: /show shows the answer, /forgot is a wrong answer and the card comes again, /know is a right one',
+          flipOk.out.includes('Answer: la') &&
+            flipOk.out.includes('forgot') &&
+            flipLog.length === 2 &&
+            flipLog[0].kind === 'wrong' &&
+            flipLog[0].mode === 'flip' &&
+            flipLog[1].kind === 'right' &&
+            flipLog[1].mode === 'flip' &&
+            flipCard.next > Date.now(),
+          flipOk.out + JSON.stringify(flipLog)
+        );
+        await logDue(60 * MIN);
+        check(
+          'ask flip: the help of the mode names /show, /know and /forgot; ask is described with flip',
+          (await logAsk(['/help', '/exit'], 'flip')).out.includes('/forgot') &&
+            (await run('help ask')).out.includes('ask flip')
+        );
+
+        const logStats = (await run('stats LogDir')).out;
+        const row = (name: string) => logStats.split('\n').find((line) => line.startsWith(name)) ?? '';
+        check(
+          'stats: today, 7 days and all, with right, wrong, fail, accuracy, postponed, flip and tip',
+          /^period\s+right\s+wrong\s+fail\s+accuracy\s+postponed\s+flip\s+tip/m.test(logStats) &&
+            /^all\s+3\s+2\s+0\s+60%\s+1\s+2\s+1$/.test(row('all')) &&
+            /^today\s+3\s+2/.test(row('today')) &&
+            /^7 days\s+3\s+2/.test(row('7 days')) &&
+            logStats.includes('1 card, 0 leeches, 0 put aside'),
+          logStats
+        );
+
+        /** a leech: the 8th start-over tags the card and puts it aside */
+        for (let i = 1; i <= 7; i++)
+          await this.core.record(logCard.id, 'fail', { prev: Date.now(), next: Date.now() });
+        const beforeLeech = ((await db.card.get(logCard.id as any)) as Card).spec;
+        await logDue(60 * MIN);
+        const eighth = await logAsk(['/nullify']);
+        const leech = (await db.card.get(logCard.id as any)) as Card;
+        check(
+          'leech: seven fails are only counted; the eighth tags the card leech and puts it aside, and says so',
+          beforeLeech.fails === 7 &&
+            beforeLeech.suspended === undefined &&
+            leech.spec.fails === 8 &&
+            leech.spec.suspended === true &&
+            leech.spec.tags?.includes('leech') === true &&
+            eighth.out.includes('leech'),
+          JSON.stringify(leech.spec) + eighth.out
+        );
+
+        const asideAsk = await logAsk([]);
+        const asideQueue = await run('queue LogDir');
+        const asideFind = await run('find #leech');
+        const asideStats = (await run('stats LogDir')).out;
+        check(
+          'leech: a card put aside is not asked and not in the queue; find #leech finds it; stats counts it',
+          asideAsk.out.includes('Nothing to repeat') &&
+            asideQueue.out.includes('due: 0') &&
+            asideQueue.out.includes('put aside') &&
+            asideFind.out.includes(logCard.id) &&
+            asideStats.includes('1 leech, 1 put aside'),
+          asideAsk.out + asideQueue.out + asideFind.out + asideStats
+        );
+
+        await run('cd LogDir');
+        const lsAside = (await run('ls c full')).out;
+        await run('cd ..');
+        const takeBack = await run(`edit ${logCard.id} suspended:no`);
+        const backAsk = await logAsk(['/exit']);
+        check(
+          'leech: edit suspended:no takes it back into the queue; ls full shows it was put aside',
+          /\baside\b/.test(lsAside) &&
+            takeBack.out.includes('suspended: yes -> no') &&
+            ((await db.card.get(logCard.id as any)) as Card).spec.suspended === undefined &&
+            backAsk.out.includes('[LogDir]') &&
+            (await run(`edit ${logCard.id} suspended:maybe`)).err.includes('yes or no'),
+          lsAside + takeBack.out + backAsk.out
+        );
+        await logDue(60 * MIN);
+        await logAsk(['/nullify']);
+        const notAgain = ((await db.card.get(logCard.id as any)) as Card).spec;
+        check(
+          'leech: a card that was taken back is not put aside again by its next fail',
+          notAgain.fails === 9 && notAgain.suspended === undefined,
+          JSON.stringify(notAgain)
+        );
+
+        const logLines = (await logs()).length;
+        await run(`rm ${logCard.id}`);
+        check(
+          'review log: removing a card removes its lines',
+          logLines > 10 && (await db.review.where('card').equals(logCard.id).count()) === 0,
+          `${logLines} lines`
+        );
+        await this.core.touch(['rq', 'ra'], logDir, [0]);
+        const rmCard = (await db.card.where('owner').equals(logDir).toArray())[0];
+        await this.core.record(rmCard.id, 'right', { prev: Date.now(), next: Date.now() + MIN });
+        const rmBefore = await db.review.where('card').equals(rmCard.id).count();
+        await run('rmdir LogDir');
+        check(
+          'review log: rmdir removes the lines of the cards inside',
+          rmBefore === 1 && (await db.review.where('card').equals(rmCard.id).count()) === 0,
+          `${rmBefore} -> ${await db.review.where('card').equals(rmCard.id).count()}`
         );
 
         await run('cd /');
