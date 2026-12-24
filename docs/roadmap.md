@@ -67,9 +67,12 @@ comes with a check in `test`.
 
 ## 2. Repetition engine (the heart of the product)
 
-- A pure function `schedule(card, grade, now, { tipsUsed })` with no dependencies, covered
-  by `test`. Start with SM-2; FSRS may come later.
-- ~~A review log (a separate `review` table)~~ (done, Dexie v4: `stats`, written together with the schedule). FSRS can now be built on it.
+- ~~A pure function `schedule(card, grade, now, { tipsUsed })`~~ — **not planned (owner, 2026-12-24):**
+  keep the plain `age * coef` (default `x2`) with the card meta fields (`coef`, `maxInterval`, `tip`).
+  SM-2, FSRS and grading curves are postponed indefinitely, not on the roadmap.
+- ~~A review log (a separate `review` table)~~ (done, Dexie v4: `stats`, written together with the schedule).
+  Kept for statistics and history, not for a "smart" scheduler; exporting it with `export` is scoped in
+  `openspec/changes/export-review-log`.
 - The price of a tip as a setting: for example the growth factor 2 -> 1.5
   (per directory or global).
 - The `study` command: today's queue, show the sides, answer, grade, a key for the tip.

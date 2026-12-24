@@ -11,6 +11,10 @@ context: |
   Core first, terminal second: commands call the core, never the database directly.
   Everything is self-hosted: nothing may load from the outside at run time.
   Keep the in-app `test` command green and add checks for what changes.
+  The repetition schedule is deliberately fixed: plain `age * coef` (default x2) plus the card
+  meta fields (coef, maxInterval, tip). Do NOT implement or propose SM-2, FSRS, grading curves or
+  "smart" schedulers — postponed indefinitely by the owner (2026-12-24). The review log exists
+  for statistics (stats) and history export, not to train a scheduler.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

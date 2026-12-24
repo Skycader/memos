@@ -60,7 +60,6 @@ and `npx tsc -p tsconfig.app.json --noEmit`.
 - [ ] 6.8 Modes: a number with confirmation
 - [ ] 6.9 Directions: `original -> translation` and back as separate schedules of one card (changes the schedule model; discuss the model first)
 - [ ] 6.10 Modes: listening (needs audio fields, roadmap stage 6)
-- [ ] 6.11 A real scheduler (SM-2 or FSRS) on top of the review log; today the rest is `age * coef`
 - [ ] 6.12 Daily limits of new cards and reviews
 - [ ] 6.13 The leech action as a setting (limit per directory, only tag without putting aside)
 
@@ -70,4 +69,14 @@ and `npx tsc -p tsconfig.app.json --noEmit`.
 - [x] 7.2 The `test` command runs under Karma (`debug.service.spec.ts`), so a new check cannot silently be left out
 - [ ] 7.3 Remove what exists only for old data (CSV version 1; "`priority` absent = inherit" stays, it is the model) now that compatibility is not a goal (owner, 2026-12-24); decide what to remove
 - [ ] 7.4 A very wide `ls full`: a narrow window wraps the lines (columns are cut at 28 cells, `tip` at 24); decide on a per-column choice or a vertical card view
+
+## Postponed indefinitely (owner decision, 2026-12-24)
+
+- **SM-2 / FSRS / grading curves / "smart" schedulers**: NOT wanted and NOT planned in the near term.
+  The schedule stays plain `age * coef` (default `x2`) plus `coef`, `maxInterval`, `tip`. The `review`
+  log is for `stats` and history export, not for training a scheduler. Do not implement or re-propose
+  it without an explicit new decision from the owner (also recorded in `.claude/CLAUDE.md` and
+  `openspec/config.yaml`).
+- **Export of the review log** (second layer of CSV + `export --no-log`): moved out to
+  `openspec/changes/export-review-log`.
 
