@@ -71,8 +71,8 @@ comes with a check in `test`.
   keep the plain `age * coef` (default `x2`) with the card meta fields (`coef`, `maxInterval`, `tip`).
   SM-2, FSRS and grading curves are postponed indefinitely, not on the roadmap.
 - ~~A review log (a separate `review` table)~~ (done, Dexie v4: `stats`, written together with the schedule).
-  Kept for statistics and history, not for a "smart" scheduler; exporting it with `export` is scoped in
-  `openspec/changes/export-review-log`.
+  Kept for statistics and history, not for a "smart" scheduler. **Exported with `export`** (done: CSV version 3,
+  a second layer; `export --no-log` leaves it out), see [exchange.md](exchange.md).
 - The price of a tip as a setting: for example the growth factor 2 -> 1.5
   (per directory or global).
 - The `study` command: today's queue, show the sides, answer, grade, a key for the tip.
@@ -87,8 +87,8 @@ comes with a check in `test`.
 
 ## 4. Safety of data
 
-- **Done:** `export` and `import` in CSV, see [exchange.md](exchange.md).
-- A full backup (with the review log and settings) as a separate, later JSON format.
+- **Done:** `export` and `import` in CSV, with the review log as a second layer, see [exchange.md](exchange.md).
+- A full backup (with the settings) as a separate, later JSON format.
   The `backup` module is for that.
 - Schema migrations with tests, so an old database always opens.
 - Later: synchronisation between devices.

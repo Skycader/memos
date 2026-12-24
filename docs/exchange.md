@@ -11,33 +11,52 @@ in `modules/terminal/commands/data.ts`.
   or a line break is wrapped in `"`, a quote inside is doubled). Records end with `\n`; `\n`,
   `\r\n` and `\r` are all read.
 - Named `<database>-<date>.csv`, for example `memos-2026-10-14.csv` (the date is the local day).
-- Rows have different meanings, the first cell says which:
+- Rows have different meanings, the first cell says which. The file has **two layers**: the deck first,
+  then the history.
 
-| First cell | Row | Cells after it |
-| --- | --- | --- |
-| `memos` | format row, always first | version (`2`), database name, time of export |
-| `dir` | a directory | `path`, `icon`, `priority`, then the names of the fields |
-| `card` | a card | `path` of its directory, `next`, `prev`, `priority`, `spec` (JSON), then the sides |
+| First cell | Layer | Row | Cells after it |
+| --- | --- | --- | --- |
+| `memos` | 1 | format row, always first | version (`3`), database name, time of export |
+| `dir` | 1 | a directory | `key` (`d1`..), `path`, `icon`, `priority`, then the names of the fields |
+| `card` | 1 | a card | `key` (`c1`..), `dirKey`, `next`, `prev`, `priority`, `spec` (JSON), then the sides |
+| `reviews` | 2 | the marker of the history, one cell | nothing; only written when there are lines |
+| `review` | 2 | one line of the review log | `cardKey`, `at`, `kind`, `rest`, `tip`, `mode` |
 
 ```
-memos,2,memos,2026-10-14T21:02:03.145Z
-dir,French,🇫🇷,30,Original,Translation
-card,French,1792011723142,1792011723142,,"{""status"":[[],[]]}",Un chat,A cat
-dir,French/Verbs,📁,,Q,A
+memos,3,memos,2026-12-24T18:10:00.000Z
+dir,d1,French,🇫🇷,30,Original,Translation
+card,c1,d1,1792011723142,1792011723142,,"{""status"":[[],[]]}",Un chat,A cat
+dir,d2,French/Verbs,📁,,Q,A
+reviews
+review,c1,1766576400123,right,7200000,0,type
+review,c1,1766583600456,wrong,0,1,flip
 ```
 
 - `path` is the names from the root joined with `/` (`French/Verbs`). A title can not contain `/`,
   so a path is never ambiguous. Rows are in depth-first order sorted by title: the same data gives
   the same file.
+- `key` is a name that is **local to the file** (`d1`, `d2`, `c1`, ...), never an id of the database.
+  A `card` names its directory by `dirKey` (the directory row comes first), a `review` names its card
+  by `cardKey`. Keys are unique inside the file.
 - `next`, `prev` and `spec` are the **learning progress** of the card (when to repeat, and the state
-  of every side). It is always exported. The sides come last because their number differs from
-  directory to directory, so rows of different width are normal.
+  of every side, with `coef`, `max`, `tip`, `tags` and the counters `laps`, `fails`, `maxReached`). It is
+  always exported. The sides come last because their number differs from directory to directory, so rows
+  of different width are normal.
 - Empty directories are kept (they have their own `dir` row).
-- `priority` is a whole number or **empty when it is not set** (the thing then goes by its directory
-  above). **Version 1** files (no `priority` cells) are still read: the cells count as empty. A file of
-  a newer version is refused.
+- `priority` is a whole number or **empty when it is not set** (the thing then goes by its directory above).
+- A `review` line is a line of the review log, the table `stats` reads: `at` is the **exact** Unix time
+  in milliseconds, `kind` is `right`, `same`, `wrong`, `fail` or `postpone`, `rest` is whole
+  milliseconds (`0` for `wrong`, `fail`, `postpone`), `tip` is `1` or `0`, `mode` is `type` or `flip`.
+  Lines are sorted by `at`, equal times by the order they were written in. No lines, no `reviews` row.
+- **Older files:** version 1 (no `priority` cells) and version 2 (no keys, no history) are still read,
+  without history. Only version 3 is written. A file of a newer version is refused.
 
-## `export`
+## `export [--no-log]`
+
+`export` writes both layers. `export --no-log` writes the deck only: no `reviews` row and no `review`
+rows, for example to share a deck without your own history. The counters in `spec` (`laps`, `fails`,
+`maxReached`) are part of the deck and stay. The output says how many review lines were written.
+Tab completes `--no-log`; any other argument gives `Usage: export [--no-log]`.
 
 Runs in the browser, so the file is **downloaded** (look in your downloads); a web page can not write
 to a path. Not exported, with a warning in the output: cards lying in the root (they are against the
@@ -53,6 +72,12 @@ rolls back, so it only reports what would happen.
 - A card with the same sides as one already in that directory is **skipped**. So importing the same
   file twice changes nothing the second time.
 - Directories the file does not describe but needs as parents are created plainly.
+- **The history comes along** (layer 2), in the same transaction: each `review` line goes to the new id of
+  its card, with `at`, `kind`, `rest`, `tip` and `mode` copied as they are. So `stats` after the import
+  says what it said before the export. The lines of a card that is **skipped** as already there are skipped
+  too and counted in the report, so importing the same file twice never doubles `stats`.
+- A `review` line with a card key that is not in the file, a bad `kind`, `at`, `rest`, `tip` or `mode`, or
+  anything but `review` rows after `reviews`, refuses the whole file: nothing is written.
 - **All or nothing:** one transaction. The whole file is also checked before anything is written; a
   file that is not a Memos CSV, has a bad path or an unknown kind of row is refused.
 - Warnings (skipped cards in the root or without a directory, cards whose number of sides differs from
@@ -60,14 +85,17 @@ rolls back, so it only reports what would happen.
 
 ## What it is not
 
-- Not a full backup: the review log (when it exists) and settings are not in it. A full backup is a
-  separate JSON format, see [roadmap.md](roadmap.md).
+- Not a full backup: the review log is in the file now, but the **settings** (theme, font, line space)
+  are not. A full backup with them is a separate JSON format, see [roadmap.md](roadmap.md).
 - No compatibility with Anki or other programs is planned.
 
 ## Tested
 
 `test` covers the CSV parser and writer, the round trip of a tree with awkward names (commas, quotes,
 line breaks, empty sides, emoji) and progress, the dry run, importing twice, bad files, the file name
-and the absence of a BOM. The two things that need a human are the real download and the real file
+and the absence of a BOM. For the history: `stats` before the export equals `stats` after the import (new
+card ids), `--no-log`, a bad `review` row refusing the whole file with nothing written, and importing
+the same file again. The reading and writing of the layers is also covered by plain Karma specs
+(`layers.spec.ts`). The two things that need a human are the real download and the real file
 picker of the browser: `test` can not click them. They were checked by intercepting the download
 (name, bytes) and by replacing the picker.

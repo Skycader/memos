@@ -1,0 +1,178 @@
+import { Review, ReviewKind } from '../database/services/db';
+
+/**
+ * The layout of a CSV file, without the database: what is written and what is accepted.
+ * Pure, so it is tested by plain specs. The layout is described in docs/exchange.md
+ *
+ *   layer 1, the deck:    memos / dir / card rows, with file-local keys (version 3)
+ *   layer 2, the history: the single-cell `reviews` row, then `review` rows
+ */
+
+/** the first cell of the first row, and the version of the layout of the file */
+export const FORMAT = 'memos';
+export const VERSION = '3';
+/** the layouts that can be read: 1 has no priority cells, 1 and 2 have no keys and no history */
+export const READABLE = ['1', '2', '3'];
+/** the row that opens the second layer */
+export const REVIEWS = 'reviews';
+export const KINDS: ReviewKind[] = ['right', 'same', 'wrong', 'fail', 'postpone'];
+
+/** one line of the history as it stands in a file: the card is named by its file-local key */
+export interface ReviewLine {
+  key: string;
+  at: number;
+  kind: ReviewKind;
+  rest: number;
+  tip: boolean;
+  mode: Review['mode'];
+}
+
+export interface ReadFile {
+  /**
+   * The rows of layer 1 in one layout for every version:
+   *   dir,<path>,<icon>,<priority>,<field>...
+   *   card,<path>,<next>,<prev>,<priority>,<spec>,<side>...
+   * (a keyed row of version 3 is turned into it, the directory key into its path)
+   */
+  deck: string[][];
+  /** the file-local key of each row of `deck`; undefined in files of version 1 and 2 */
+  keys: (string | undefined)[];
+  /** layer 2, in the order of the file */
+  reviews: ReviewLine[];
+}
+
+/** the file-local key of the n-th directory (d1, d2, ...) or card (c1, c2, ...) */
+export const fileKey = (kind: 'dir' | 'card', n: number): string => `${kind === 'dir' ? 'd' : 'c'}${n}`;
+
+/**
+ * Layer 2 of a file: the `reviews` row and a `review` row per line, by time (equal times: by the
+ * number of the line in the database), so the same log always gives the same file. Lines of a
+ * card that has no key (it was not exported) are left out. Nothing at all when there are no lines
+ * @param keyOf the key of the card, by its id
+ */
+export function reviewRows(reviews: Review[], keyOf: Map<string, string>): string[][] {
+  const lines = reviews
+    .filter((line) => keyOf.has(line.card))
+    .sort((a, b) => a.at - b.at || (a.id ?? 0) - (b.id ?? 0));
+  if (lines.length === 0) return [];
+  return [
+    [REVIEWS],
+    ...lines.map((line) => [
+      'review',
+      keyOf.get(line.card) as string,
+      String(line.at),
+      line.kind,
+      String(line.rest),
+      line.tip ? '1' : '0',
+      line.mode,
+    ]),
+  ];
+}
+
+/** a title is never empty, `.` or `..`, and has no `/` (it is the separator of a path) */
+export function pathIsValid(path: string): boolean {
+  return path !== '' && path.split('/').every((title) => title !== '' && title !== '.' && title !== '..');
+}
+
+/** one `review` row; the values are kept as they are written, only checked */
+function readReview(row: string[], where: string, cards: Set<string>): ReviewLine {
+  if (row[0] !== 'review')
+    throw new Error(`${where}: after "${REVIEWS}" only review records are allowed, not "${row[0]}"`);
+  if (row.length !== 7)
+    throw new Error(`${where}: a review needs a card key, at, kind, rest, tip and mode`);
+  const [, key, at, kind, rest, tip, mode] = row;
+  if (!cards.has(key)) throw new Error(`${where}: the card key "${key}" is not in the file`);
+  if (!/^\d+$/.test(at) || !Number.isSafeInteger(Number(at)))
+    throw new Error(`${where}: bad time "${at}", a whole number of milliseconds is needed`);
+  if (!KINDS.includes(kind as ReviewKind)) throw new Error(`${where}: unknown kind of review "${kind}"`);
+  if (!/^-?\d+$/.test(rest) || !Number.isSafeInteger(Number(rest)))
+    throw new Error(`${where}: bad rest "${rest}", a whole number of milliseconds is needed`);
+  if (tip !== '0' && tip !== '1') throw new Error(`${where}: the tip is 0 or 1, not "${tip}"`);
+  if (mode !== 'type' && mode !== 'flip') throw new Error(`${where}: unknown mode "${mode}"`);
+  return { key, at: Number(at), kind: kind as ReviewKind, rest: Number(rest), tip: tip === '1', mode };
+}
+
+/**
+ * Check the whole file before the database is touched and bring it to one layout
+ * @param rows the rows of the file, the first one is the format row
+ * @throws Error if it is not a Memos CSV, has an unknown version, a bad row, a key that is used
+ * twice or not known, or a bad line of the history (nothing is written then)
+ */
+export function readLayers(rows: string[][]): ReadFile {
+  const head = rows[0];
+  if (!head || head[0] !== FORMAT)
+    throw new Error(`Not a Memos CSV file: the first row has to start with "${FORMAT}"`);
+  if (!READABLE.includes(head[1])) throw new Error(`Unsupported version of the file: "${head[1]}"`);
+  /** a file of version 1 has no priority cells: the rows are widened, so the rest sees one layout */
+  const old = head[1] === '1';
+  const keyed = head[1] === '3';
+
+  const result: ReadFile = { deck: [], keys: [], reviews: [] };
+  /** directory key -> path; the keys of a file are all different */
+  const dirs = new Map<string, string>();
+  const cards = new Set<string>();
+  let inLog = false;
+
+  const claim = (key: string, where: string) => {
+    if (key === '') throw new Error(`${where}: the key is empty`);
+    if (dirs.has(key) || cards.has(key)) throw new Error(`${where}: the key "${key}" is used twice`);
+  };
+
+  rows.forEach((row, index) => {
+    if (index === 0) return;
+    const where = `Record ${index + 1}`;
+
+    if (keyed && row[0] === REVIEWS) {
+      if (row.length !== 1) throw new Error(`${where}: the "${REVIEWS}" row stands alone`);
+      if (inLog) throw new Error(`${where}: the "${REVIEWS}" row is there twice`);
+      inLog = true;
+      return;
+    }
+    if (inLog) {
+      result.reviews.push(readReview(row, where, cards));
+      return;
+    }
+
+    if (row[0] === 'dir') {
+      if (keyed) {
+        if (row.length < 5) throw new Error(`${where}: a directory needs a key, a path, an icon and a priority`);
+        if (!pathIsValid(row[2])) throw new Error(`${where}: bad directory path "${row[2]}"`);
+        claim(row[1], where);
+        dirs.set(row[1], row[2]);
+        result.deck.push(['dir', ...row.slice(2)]);
+        result.keys.push(row[1]);
+        return;
+      }
+      if (row.length < (old ? 3 : 4))
+        throw new Error(`${where}: a directory needs a path, an icon${old ? '' : ' and a priority'}`);
+      if (!pathIsValid(row[1])) throw new Error(`${where}: bad directory path "${row[1]}"`);
+      result.deck.push(old ? [row[0], row[1], row[2], '', ...row.slice(3)] : row);
+      result.keys.push(undefined);
+    } else if (row[0] === 'card') {
+      if (keyed) {
+        if (row.length < 8)
+          throw new Error(
+            `${where}: a card needs a key, a directory key, next, prev, priority, spec and at least one side`
+          );
+        const path = dirs.get(row[2]);
+        if (path === undefined) throw new Error(`${where}: the directory key "${row[2]}" is not in the file above`);
+        claim(row[1], where);
+        cards.add(row[1]);
+        result.deck.push(['card', path, ...row.slice(3)]);
+        result.keys.push(row[1]);
+        return;
+      }
+      if (row.length < (old ? 6 : 7))
+        throw new Error(
+          `${where}: a card needs next, prev, ${old ? '' : 'priority, '}spec and at least one side`
+        );
+      if (row[1] !== '' && !pathIsValid(row[1])) throw new Error(`${where}: bad directory path "${row[1]}"`);
+      result.deck.push(old ? [...row.slice(0, 4), '', ...row.slice(4)] : row);
+      result.keys.push(undefined);
+    } else {
+      throw new Error(`${where}: unknown kind of record "${row[0]}"`);
+    }
+  });
+  return result;
+}
+

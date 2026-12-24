@@ -2,17 +2,14 @@ import { Injectable } from '@angular/core';
 import { Card, db, Directory } from '../database/services/db';
 import { MathService } from '../math/services/math.service';
 import { parseCsv, toCsv } from './csv';
-
-/** the first cell of the first row, and the version of the layout of the file */
-const FORMAT = 'memos';
-const VERSION = '2';
-/** the layouts that can be read: 1 has no priority columns */
-const READABLE = ['1', '2'];
+import { FORMAT, VERSION, fileKey, readLayers, reviewRows } from './layers';
 
 export interface ExportResult {
   text: string;
   dirs: number;
   cards: number;
+  /** lines of the review log written (0 with `--no-log`) */
+  reviews: number;
   /** cards lying in the root: against the rules, not exported */
   rootCards: number;
   /** directories and cards that hang without a parent: not reachable, not exported */
@@ -26,6 +23,10 @@ export interface ImportReport {
   cardsAdded: number;
   /** cards that were already there (same sides in the same directory) */
   cardsSkipped: number;
+  /** lines of the review log added */
+  reviewsAdded: number;
+  /** lines of the review log of the cards that were skipped as already there */
+  reviewsSkipped: number;
   warnings: string[];
 }
 
@@ -43,11 +44,17 @@ export class ExchangeService {
    * Export and import of the current database as one CSV file.
    * The layout is described in docs/exchange.md
    *
-   *   memos,2,<database>,<time>                                             format row
-   *   dir,<path>,<icon>,<priority>,<field>,<field>,...                      a directory
-   *   card,<path>,<next>,<prev>,<priority>,<spec as JSON>,<side>,<side>,... a card, with its progress
+   * Layer 1, the deck:
+   *   memos,3,<database>,<time>                                                       format row
+   *   dir,<key>,<path>,<icon>,<priority>,<field>,...                                  a directory
+   *   card,<key>,<dir key>,<next>,<prev>,<priority>,<spec as JSON>,<side>,...         a card, with its progress
+   * Layer 2, the history (only when there are lines and `export` is not `--no-log`):
+   *   reviews
+   *   review,<card key>,<at>,<kind>,<rest>,<tip>,<mode>                               a line of the review log
    *
-   * <priority> is empty when it is not set (inherited). Version 1 files have no such column.
+   * <key> is local to the file (d1, c1, ...), never an id of the database.
+   * <priority> is empty when it is not set (inherited). Files of version 1 and 2 are read too
+   * (no keys, no history).
    *
    * <path> is the directory with / between names (French/Verbs). A title can not contain /,
    * so a path is never ambiguous.
@@ -66,12 +73,16 @@ export class ExchangeService {
   /**
    * The whole current database, as CSV text. Directories go depth first, sorted by title,
    * so the same data always gives the same file (up to the time in the first row)
+   * @param options.log write the review log as the second layer (default), false is `export --no-log`
    */
-  public async exportCsv(): Promise<ExportResult> {
-    return await db.transaction('r', db.directory, db.card, async () => {
+  public async exportCsv(options: { log?: boolean } = {}): Promise<ExportResult> {
+    const withLog = options.log !== false;
+    return await db.transaction('r', db.directory, db.card, db.review, async () => {
       const dirs = await db.directory.toArray();
       const cards = await db.card.toArray();
-
+      const log = withLog ? await db.review.toArray() : [];
+      /** card id -> its key in the file */
+      const keyOf = new Map<string, string>();
       const children = new Map<string, Directory[]>();
       for (const dir of dirs) children.set(dir.owner, [...(children.get(dir.owner) ?? []), dir]);
       const cardsIn = new Map<string, Card[]>();
@@ -88,30 +99,36 @@ export class ExchangeService {
           if (seen.has(dir.id)) continue;
           seen.add(dir.id);
           const path = parentPath ? `${parentPath}/${dir.title}` : dir.title;
-          rows.push(['dir', path, dir.icon, show(dir.priority), ...dir.fields]);
-          dirCount++;
+          const dirKey = fileKey('dir', ++dirCount);
+          rows.push(['dir', dirKey, path, dir.icon, show(dir.priority), ...dir.fields]);
           for (const card of cardsIn.get(dir.id) ?? []) {
+            const cardKey = fileKey('card', ++cardCount);
+            keyOf.set(card.id, cardKey);
             rows.push([
               'card',
-              path,
+              cardKey,
+              dirKey,
               String(card.next),
               String(card.prev),
               show(card.priority),
               JSON.stringify(card.spec),
               ...card.contents,
             ]);
-            cardCount++;
           }
           walk(dir.id, path);
         }
       };
       walk('/', '');
 
+      const history = reviewRows(log, keyOf);
+      rows.push(...history);
+
       const rootCards = cardsIn.get('/')?.length ?? 0;
       return {
         text: toCsv(rows),
         dirs: dirCount,
         cards: cardCount,
+        reviews: Math.max(0, history.length - 1),
         rootCards,
         hangingDirs: dirs.length - dirCount,
         hangingCards: cards.length - cardCount - rootCards,
@@ -129,12 +146,14 @@ export class ExchangeService {
    * @throws Error if the file is not a Memos CSV (nothing is written then)
    */
   public async importCsv(text: string, dryRun = false): Promise<ImportReport> {
-    const rows = this.check(text);
+    const file = readLayers(parseCsv(text));
     const report: ImportReport = {
       dirsCreated: 0,
       dirsMerged: 0,
       cardsAdded: 0,
       cardsSkipped: 0,
+      reviewsAdded: 0,
+      reviewsSkipped: 0,
       warnings: [],
     };
     let rootCards = 0;
@@ -143,7 +162,7 @@ export class ExchangeService {
     let brokenSpecs = 0;
 
     try {
-      await db.transaction('rw', db.directory, db.card, async () => {
+      await db.transaction('rw', db.directory, db.card, db.review, async () => {
         /** path -> directory id, '' is the root */
         const known = new Map<string, string>([['', '/']]);
 
@@ -188,7 +207,11 @@ export class ExchangeService {
         const sides = new Map<string, number>();
         const keys = new Map<string, Set<string>>();
 
-        for (const row of rows.slice(1)) {
+        /** key of a card in the file -> its new id; undefined: the card was not added */
+        const added = new Map<string, string | undefined>();
+
+        for (const [index, row] of file.deck.entries()) {
+          const rowKey = file.keys[index];
           if (row[0] === 'dir') {
             const [, path, icon, priority, ...fields] = row;
             if ((await find(path)) !== undefined) report.dirsMerged++;
@@ -197,6 +220,7 @@ export class ExchangeService {
           }
 
           const [, path, next, prev, priority, specJson, ...contents] = row;
+          if (rowKey !== undefined) added.set(rowKey, undefined);
           if (path === '') {
             rootCards++;
             continue;
@@ -230,8 +254,9 @@ export class ExchangeService {
           }
 
           const cardPriority = this.priority(priority);
+          const id = await this.freeId('card');
           await db.card.add({
-            id: await this.freeId('card'),
+            id,
             owner,
             contents,
             next: this.number(next),
@@ -240,7 +265,26 @@ export class ExchangeService {
             ...(cardPriority === undefined ? {} : { priority: cardPriority }),
           });
           keys.get(owner)?.add(key);
+          if (rowKey !== undefined) added.set(rowKey, id);
           report.cardsAdded++;
+        }
+
+        /** layer 2: the lines of a card that was added go with it, new id, the rest verbatim */
+        for (const line of file.reviews) {
+          const card = added.get(line.key);
+          if (card === undefined) {
+            report.reviewsSkipped++;
+            continue;
+          }
+          await db.review.add({
+            card,
+            at: line.at,
+            kind: line.kind,
+            rest: line.rest,
+            tip: line.tip,
+            mode: line.mode,
+          });
+          report.reviewsAdded++;
         }
 
         if (dryRun) throw DRY_RUN;
@@ -268,56 +312,19 @@ export class ExchangeService {
         `${report.dirsMerged} merged; ${report.cardsAdded} card${report.cardsAdded === 1 ? '' : 's'} added, ` +
         `${report.cardsSkipped} skipped (already there)`,
     ];
+    if (report.reviewsAdded + report.reviewsSkipped > 0)
+      lines.push(
+        `${dryRun ? 'Would import' : 'Imported'} ${report.reviewsAdded} review line${report.reviewsAdded === 1 ? '' : 's'}, ` +
+          `${report.reviewsSkipped} skipped (their card was already there)`
+      );
     if (dryRun) lines.push('Dry run: nothing was written');
     for (const warning of report.warnings) lines.push(`⚠ ${warning}`);
     return lines.join('\n');
   }
 
-  /**
-   * Check the whole file before touching the database
-   * @returns the rows, the first one is the format row
-   */
-  private check(text: string): string[][] {
-    const rows = parseCsv(text);
-    const head = rows[0];
-    if (!head || head[0] !== FORMAT)
-      throw new Error(`Not a Memos CSV file: the first row has to start with "${FORMAT}"`);
-    if (!READABLE.includes(head[1])) throw new Error(`Unsupported version of the file: "${head[1]}"`);
-    /** a file of version 1 has no priority cells: the rows are widened, so the rest sees one layout */
-    const old = head[1] === '1';
-
-    const result = rows.map((row, index) => {
-      if (index === 0) return row;
-      const where = `Record ${index + 1}`;
-      if (row[0] === 'dir') {
-        if (row.length < (old ? 3 : 4))
-          throw new Error(`${where}: a directory needs a path, an icon${old ? '' : ' and a priority'}`);
-        if (!this.pathIsValid(row[1])) throw new Error(`${where}: bad directory path "${row[1]}"`);
-        return old ? [row[0], row[1], row[2], '', ...row.slice(3)] : row;
-      } else if (row[0] === 'card') {
-        if (row.length < (old ? 6 : 7))
-          throw new Error(
-            `${where}: a card needs next, prev, ${old ? '' : 'priority, '}spec and at least one side`
-          );
-        if (row[1] !== '' && !this.pathIsValid(row[1]))
-          throw new Error(`${where}: bad directory path "${row[1]}"`);
-        return old ? [...row.slice(0, 4), '', ...row.slice(4)] : row;
-      }
-      throw new Error(`${where}: unknown kind of record "${row[0]}"`);
-    });
-    return result;
-  }
-
   /** a priority cell: empty is "not set" (also for what is not a whole number) */
   private priority(value: string | undefined): number | undefined {
     return value !== undefined && /^-?\d+$/.test(value.trim()) ? Number(value) : undefined;
-  }
-
-  private pathIsValid(path: string): boolean {
-    return (
-      path !== '' &&
-      path.split('/').every((title) => title !== '' && title !== '.' && title !== '..')
-    );
   }
 
   private number(value: string): number {

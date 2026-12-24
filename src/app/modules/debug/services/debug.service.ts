@@ -5,6 +5,8 @@ import { MathService } from '../../math/services/math.service';
 import { FontService } from '../../core/services/font.service';
 import { parseCsv, toCsv } from '../../exchange/csv';
 import { ExchangeService } from '../../exchange/exchange.service';
+import { readLayers } from '../../exchange/layers';
+import { periods } from '../../repeat/stats';
 import { ThemeService } from '../../core/services/theme.service';
 import { COMMANDS } from '../../terminal/commands';
 import { ShellRunner } from '../../terminal/commands/command';
@@ -2149,12 +2151,38 @@ export class DebugService {
        * comes back from the file, and must be the same. The real database is exported
        * as a whole, so only the test's own rows are cut out of the file for the import.
        */
-      const mine = (text: string) =>
-        parseCsv(text).filter(
+      const ownPath = (path: string) => path === TEST_TITLE || path.startsWith(TEST_TITLE + '/');
+      /** the rows of a version 3 file that belong to the test: its directories, their cards, their history */
+      const mine = (text: string) => {
+        const rows = parseCsv(text).slice(1);
+        const dirKeys = new Set(rows.filter((row) => row[0] === 'dir' && ownPath(row[2])).map((row) => row[1]));
+        const cardKeys = new Set(rows.filter((row) => row[0] === 'card' && dirKeys.has(row[2])).map((row) => row[1]));
+        const own = rows.filter(
           (row) =>
-            row[0] !== 'memos' && (row[1] === TEST_TITLE || row[1].startsWith(TEST_TITLE + '/'))
+            (row[0] === 'dir' && dirKeys.has(row[1])) ||
+            (row[0] === 'card' && cardKeys.has(row[1])) ||
+            (row[0] === 'review' && cardKeys.has(row[1]))
         );
-      const canon = (rows: string[][]) => rows.map((row) => JSON.stringify(row)).sort().join('\n');
+        return own.some((row) => row[0] === 'review') ? [...own.filter((row) => row[0] !== 'review'), ['reviews'], ...own.filter((row) => row[0] === 'review')] : own;
+      };
+      /**
+       * rows without file-local keys (they depend on what else is in the database): a directory is
+       * its path, a card its path and sides, a review line the card it belongs to
+       */
+      const canon = (rows: string[][]) => {
+        const file = readLayers([['memos', '3'], ...rows]);
+        const name = new Map<string, string>();
+        file.deck.forEach((row, at) => {
+          const key = file.keys[at];
+          if (key !== undefined) name.set(key, JSON.stringify([row[1], row.slice(6)]));
+        });
+        return [
+          ...file.deck.map((row) => JSON.stringify(row)),
+          ...file.reviews.map((line) => JSON.stringify(['review', name.get(line.key), line.at, line.kind, line.rest, line.tip, line.mode])),
+        ]
+          .sort()
+          .join('\n');
+      };
 
       const root5 = String(await this.core.mkdir('/', '🧪', TEST_TITLE, ['Front', 'Back']));
       const verbs = String(
@@ -2184,15 +2212,15 @@ export class DebugService {
           before.some(
             (row) =>
               row[0] === 'card' &&
-              row[2] === '1900000000000' &&
-              row[3] === '1800000000000' &&
-              row[5].includes('"qfields":[2]')
+              row[3] === '1900000000000' &&
+              row[4] === '1800000000000' &&
+              row[6].includes('"qfields":[2]')
           ),
         `${before.length} rows`
       );
       check(
         'export: starts with the format row, no BOM',
-        exported.text.startsWith(`memos,2,${db.name},`) && !exported.text.startsWith('﻿')
+        exported.text.startsWith(`memos,3,${db.name},`) && !exported.text.startsWith('﻿')
       );
       check(
         'export: the file is named <database>-<date>.csv',
@@ -2238,7 +2266,7 @@ export class DebugService {
       );
 
       const bad: string[] = [];
-      for (const text of ['hello,world\n', 'memos,3\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
+      for (const text of ['hello,world\n', 'memos,4\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
         try {
           await this.exchange.importCsv(text);
           bad.push(JSON.stringify(text));
@@ -2261,16 +2289,14 @@ export class DebugService {
       await db.directory.update(prioDir as any, { priority: 30 });
       await db.card.update(prioCards[0].id as any, { priority: -4 });
       const prioText = (await this.exchange.exportCsv()).text;
-      const prioRows = parseCsv(prioText).filter(
-        (row) => row[0] !== 'memos' && (row[1] === TEST_TITLE || row[1].startsWith(TEST_TITLE + '/'))
-      );
+      const prioRows = mine(prioText);
       check(
         'priority export: the cells of a directory and of a card hold it, empty when not set',
-        prioRows.some((row) => row[0] === 'dir' && row[1] === `${TEST_TITLE}/PrioDir` && row[3] === '30') &&
-          prioRows.some((row) => row[0] === 'dir' && row[1] === TEST_TITLE && row[3] === '') &&
-          prioRows.filter((row) => row[0] === 'card' && row[4] === '-4').length === 1 &&
-          prioRows.filter((row) => row[0] === 'card' && row[4] === '').length === 1,
-        JSON.stringify(prioRows.map((row) => row.slice(0, 5)))
+        prioRows.some((row) => row[0] === 'dir' && row[2] === `${TEST_TITLE}/PrioDir` && row[4] === '30') &&
+          prioRows.some((row) => row[0] === 'dir' && row[2] === TEST_TITLE && row[4] === '') &&
+          prioRows.filter((row) => row[0] === 'card' && row[5] === '-4').length === 1 &&
+          prioRows.filter((row) => row[0] === 'card' && row[5] === '').length === 1,
+        JSON.stringify(prioRows.map((row) => row.slice(0, 6)))
       );
       const prioFile = toCsv([parseCsv(prioText)[0], ...prioRows]);
       await this.core.removeDir(prioRoot);
@@ -2305,6 +2331,184 @@ export class DebugService {
       );
       await this.purge(await this.findTestRoots());
       check('db: the schema is at version 3 or later (priority)', db.verno >= 3, `v${db.verno}`);
+
+      /**
+       * EXPORT OF THE REVIEW LOG: layer 2 of the file (version 3). The history goes out with
+       * the cards, the cards are deleted, the file comes back, and stats must say the same
+       */
+      await this.purge(await this.findTestRoots());
+      const xRoot = String(await this.core.mkdir('/', '🧪', TEST_TITLE, ['Front', 'Back']));
+      const xDir = String(await this.core.mkdir(xRoot, '📁', 'LogDir', ['Q', 'A']));
+      await this.core.touch(['xlog1', 'a1'], xDir);
+      await this.core.touch(['xlog2', 'a2'], xDir);
+      const xCards = await db.card.where('owner').equals(xDir).toArray();
+      const xFirst = xCards.find((card) => card.contents[0] === 'xlog1') as Card;
+      const xSecond = xCards.find((card) => card.contents[0] === 'xlog2') as Card;
+      await db.card.update(xFirst.id as any, { spec: { ...xFirst.spec, laps: 3, fails: 1 } });
+      const xNow = Date.now();
+      /** two lines share a time: the order of the file must still be the same every time */
+      const xLines: [Card, number, 'right' | 'wrong' | 'fail' | 'postpone', number, boolean, 'type' | 'flip'][] = [
+        [xFirst, xNow - 5000, 'wrong', 0, false, 'type'],
+        [xFirst, xNow - 4000, 'right', 7200000, true, 'type'],
+        [xSecond, xNow - 3000, 'right', 60000, false, 'flip'],
+        [xFirst, xNow - 3000, 'postpone', 0, false, 'type'],
+        [xSecond, xNow - 1000, 'fail', 0, false, 'type'],
+      ];
+      for (const [card, at, kind, rest, tip, mode] of xLines)
+        await db.review.add({ card: card.id, at, kind, rest, tip, mode });
+      const xStats = async (ids: string[]) =>
+        JSON.stringify(periods(await db.review.where('card').anyOf(ids).toArray(), xNow));
+      const xIds = (await db.card.where('owner').equals(xDir).toArray()).map((card) => card.id);
+      const statsBefore = await xStats(xIds);
+
+      const xOut = await this.exchange.exportCsv();
+      const xRows = mine(xOut.text);
+      const xReviews = xRows.filter((row) => row[0] === 'review');
+      check(
+        'export log: layer 2 has the reviews marker and a review row per line, with the exact time',
+        xRows.filter((row) => row[0] === 'reviews').length === 1 &&
+          xReviews.length === 5 &&
+          xOut.reviews >= 5 &&
+          xLines.every(([, at]) => xReviews.some((row) => row[2] === String(at))),
+        JSON.stringify(xReviews)
+      );
+      check(
+        'export log: review rows are sorted by time, a review names its card by a file key (not an id)',
+        xReviews.every((row, at) => at === 0 || Number(xReviews[at - 1][2]) <= Number(row[2])) &&
+          xReviews.every((row) => /^c\d+$/.test(row[1]) && !xIds.includes(row[1])) &&
+          xRows.filter((row) => row[0] === 'card').every((row) => /^c\d+$/.test(row[1]) && /^d\d+$/.test(row[2])),
+        JSON.stringify(xRows.slice(0, 3))
+      );
+      const xBefore = canon(xRows);
+      const xFile = toCsv([parseCsv(xOut.text)[0], ...xRows]);
+
+      await this.core.removeDir(xRoot);
+      check(
+        'import log: setup, the cards and their lines are gone',
+        (await db.review.where('card').anyOf(xIds).count()) === 0
+      );
+      const xDry = await this.exchange.importCsv(xFile, true);
+      check(
+        'import log: --dry-run counts the lines and writes none',
+        xDry.reviewsAdded === 5 && (await this.findTestRoots()).length === 0,
+        JSON.stringify(xDry)
+      );
+      const xBack = await this.exchange.importCsv(xFile);
+      const xRootNew = (await this.findTestRoots())[0];
+      const xDirNew = await db.directory.where('[owner+title]').equals([xRootNew, 'LogDir']).first();
+      const xIdsNew = xDirNew ? (await db.card.where('owner').equals(xDirNew.id).toArray()).map((card) => card.id) : [];
+      check(
+        'import log: the lines come back on the new card ids, none on the old ones',
+        xBack.reviewsAdded === 5 &&
+          xBack.reviewsSkipped === 0 &&
+          xIdsNew.length === 2 &&
+          xIdsNew.every((id) => !xIds.includes(id)) &&
+          (await db.review.where('card').anyOf(xIdsNew).count()) === 5 &&
+          (await db.review.where('card').anyOf(xIds).count()) === 0,
+        JSON.stringify(xBack)
+      );
+      check(
+        'import log: stats before the export equals stats after the import',
+        (await xStats(xIdsNew)) === statsBefore,
+        `${statsBefore} / ${await xStats(xIdsNew)}`
+      );
+      check(
+        'import log: at, kind, rest, tip and mode come back verbatim; a second export is the same file',
+        canon(mine((await this.exchange.exportCsv()).text)) === xBefore
+      );
+      if (shell) {
+        const xStat = (await shell.capture(`stats ${TEST_TITLE}/LogDir`)).out;
+        check(
+          'import log: the stats command sees the imported history',
+          xStat.includes('all') && /all\s+2\s+1\s+1/.test(xStat),
+          xStat
+        );
+      }
+
+      const xAgain = await this.exchange.importCsv(xFile);
+      check(
+        'import log: the same file again skips the cards and their lines, stats is not doubled',
+        xAgain.cardsAdded === 0 &&
+          xAgain.cardsSkipped === 2 &&
+          xAgain.reviewsAdded === 0 &&
+          xAgain.reviewsSkipped === 5 &&
+          (await db.review.where('card').anyOf(xIdsNew).count()) === 5 &&
+          (await xStats(xIdsNew)) === statsBefore,
+        JSON.stringify(xAgain)
+      );
+
+      /** --no-log: the deck only, the counters of the cards (in spec) stay */
+      const xPlain = await this.exchange.exportCsv({ log: false });
+      const xPlainRows = mine(xPlain.text);
+      check(
+        'export --no-log: no reviews marker, no review rows, zero lines reported',
+        xPlain.reviews === 0 &&
+          !parseCsv(xPlain.text).some((row) => row[0] === 'reviews' || row[0] === 'review') &&
+          xPlainRows.filter((row) => row[0] === 'card').length === 2,
+        `${xPlain.reviews}`
+      );
+      await this.core.removeDir(String(xRootNew));
+      const xNoLog = await this.exchange.importCsv(toCsv([parseCsv(xPlain.text)[0], ...xPlainRows]));
+      const xRoot2 = (await this.findTestRoots())[0];
+      const xDir2 = await db.directory.where('[owner+title]').equals([xRoot2, 'LogDir']).first();
+      const xCards2 = xDir2 ? await db.card.where('owner').equals(xDir2.id).toArray() : [];
+      const xLaps = xCards2.find((card) => card.contents[0] === 'xlog1');
+      check(
+        'import --no-log file: no history, the counters of the card are kept, stats stays empty',
+        xNoLog.cardsAdded === 2 &&
+          xNoLog.reviewsAdded === 0 &&
+          (await db.review.where('card').anyOf(xCards2.map((card) => card.id)).count()) === 0 &&
+          xLaps?.spec.laps === 3 &&
+          xLaps?.spec.fails === 1,
+        JSON.stringify([xNoLog, xLaps?.spec])
+      );
+      await this.purge(await this.findTestRoots());
+
+      /** a bad line of the history refuses the whole file: nothing is created, no line is written */
+      const xGood = toCsv([parseCsv(xOut.text)[0], ...xRows]);
+      const xHead = parseCsv(xGood).slice(0, 1);
+      const xDeck = xRows.filter((row) => row[0] === 'dir' || row[0] === 'card');
+      const xLog = xRows.filter((row) => row[0] === 'review');
+      const xKey = (xDeck.find((row) => row[0] === 'card') as string[])[1];
+      const xBad: [string, string[][]][] = [
+        ['unknown card key', [...xDeck, ['reviews'], ['review', 'c99', '1', 'right', '0', '0', 'type']]],
+        ['bad kind', [...xDeck, ['reviews'], ['review', xKey, '1', 'great', '0', '0', 'type']]],
+        ['bad time', [...xDeck, ['reviews'], ['review', xKey, '1.5', 'right', '0', '0', 'type']]],
+        ['bad rest', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', 'x', '0', 'type']]],
+        ['bad tip', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', 'yes', 'type']]],
+        ['bad mode', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', '0', 'listen']]],
+        ['short row', [...xDeck, ['reviews'], ['review', xKey, '1']]],
+        ['a card row after reviews', [...xDeck, ['reviews'], ...xLog.slice(0, 1), xDeck[xDeck.length - 1]]],
+        ['a good line after a bad one', [...xDeck, ['reviews'], ['review', xKey, '1', 'nope', '0', '0', 'type'], ...xLog]],
+        ['reviews twice', [...xDeck, ['reviews'], ...xLog, ['reviews']]],
+        ['a key twice', [...xDeck, xDeck[xDeck.length - 1], ['reviews'], ...xLog]],
+        ['a card of an unknown directory key', [['card', 'c1', 'd99', '1', '2', '', '{"status":[[],[]]}', 'a', 'b']]],
+      ];
+      const xAccepted: string[] = [];
+      for (const [name, rows] of xBad) {
+        try {
+          await this.exchange.importCsv(toCsv([...xHead, ...rows]));
+          xAccepted.push(name);
+        } catch {
+          /** expected */
+        }
+      }
+      check(
+        'import log: a bad review row refuses the whole file',
+        xAccepted.length === 0,
+        `accepted: ${xAccepted.join(', ')}`
+      );
+      check(
+        'import log: after the refusals nothing was created and no line was written',
+        (await this.findTestRoots()).length === 0 && (await db.review.where('card').anyOf(xIdsNew).count()) === 0
+      );
+
+      check(
+        'import log: files of version 1 and 2 still import, with no lines',
+        (await this.exchange.importCsv('memos,2,old,2020-01-01T00:00:00.000Z\ndir,__test__,🧪,,Front,Back\ncard,__test__,1,2,,"{""status"":[[],[]]}",x,y\n'))
+          .reviewsAdded === 0
+      );
+      await this.purge(await this.findTestRoots());
 
       /** the imported copy must go before the next scenario uses the same title */
       await this.purge(await this.findTestRoots());

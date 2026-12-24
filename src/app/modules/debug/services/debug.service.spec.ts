@@ -63,6 +63,19 @@ describe('DebugService', () => {
       'leech: seven fails are only counted',
       'leech: a card put aside is not asked',
       'review log: rmdir removes the lines',
+      'export log: layer 2 has the reviews marker',
+      'export log: review rows are sorted by time',
+      'import log: --dry-run counts the lines',
+      'import log: the lines come back on the new card ids',
+      'import log: stats before the export equals stats after the import',
+      'import log: at, kind, rest, tip and mode come back verbatim',
+      'import log: the stats command sees the imported history',
+      'import log: the same file again skips the cards and their lines',
+      'export --no-log: no reviews marker',
+      'import --no-log file: no history, the counters of the card are kept',
+      'import log: a bad review row refuses the whole file',
+      'import log: after the refusals nothing was created',
+      'import log: files of version 1 and 2 still import',
     ])
       expect(report).toContain('✔ ' + name);
     expect(report).toMatch(/\d+ passed, 0 failed/);
