@@ -1,4 +1,5 @@
 import { Card } from '../../database/services/db';
+import { normalizeTag } from '../../repeat/meta';
 import { TerminalCommand } from './command';
 import { formatCard } from './navigation';
 
@@ -10,7 +11,7 @@ const FIND_USAGE = 'Usage: find [-c <directory>]... <text>';
  * · `-c <directory>` (a title, an id or a path) names a directory to search in; it can be
  *   repeated for several. Options are read only before the text starts, so a text may hold `-c`
  */
-export function parseFind(args: string[]): { text: string; directories: string[] } {
+export function parseFind(args: string[]): { text: string; directories: string[]; tags: string[] } {
   const directories: string[] = [];
   let at = 0;
   while (args[at] === '-c') {
@@ -19,9 +20,14 @@ export function parseFind(args: string[]): { text: string; directories: string[]
     directories.push(name);
     at += 2;
   }
-  const text = args.slice(at).join(' ').trim();
+  const words = args.slice(at);
+  const text = words.join(' ').trim();
   if (text === '') throw new Error(FIND_USAGE);
-  return { text, directories };
+  /** every word is `#tag`: the cards that have all of these tags, not a text of the sides */
+  const tags = words.every((word) => /^#[^\s#]+$/.test(word))
+    ? [...new Set(words.map((word) => normalizeTag(word)))]
+    : [];
+  return { text, directories, tags };
 }
 
 export const find: TerminalCommand = {
@@ -38,15 +44,18 @@ export const find: TerminalCommand = {
     'find -c aB3x Un chat  # only in the directory with this id',
     'find -c French -c Spanish chat  # in several directories',
     'find -c /French/Verbs chat  # a path works too',
+    'find #food  # cards with the tag food (set by edit <id> tags:#food)',
+    'find #food #street  # cards that have both tags',
   ],
   notes: [
     'Cards only; the case of letters does not matter, a part of a side is enough',
     '-c takes a title, an id or a path; a title is looked for in the whole database, so every directory with that title is searched',
     'Everything after the -c options is the text, spaces included',
+    'When every word is a #tag, the cards are found by their tags (all of them must be there), not by the text of their sides; a #word with other words is a plain text',
     'When nothing is found it says so: that is not an error',
   ],
   async run(args, ctx) {
-    const { text, directories } = parseFind(args);
+    const { text, directories, tags } = parseFind(args);
 
     /** where to look: the current directory by default, else the named ones */
     const scopes: string[] = [];
@@ -62,7 +71,7 @@ export const find: TerminalCommand = {
     }
     if (directories.length === 0) scopes.push(ctx.terminal.getCDI());
 
-    const found = await ctx.core.search(text, scopes);
+    const found = await ctx.core.search(text, scopes, tags);
     if (found.length === 0) {
       ctx.out('Nothing found');
       return;

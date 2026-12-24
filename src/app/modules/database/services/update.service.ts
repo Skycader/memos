@@ -48,6 +48,26 @@ export class UpdateService {
   }
 
   /**
+   * Change the `spec` of a card (its meta fields and counters), and optionally its schedule, in one
+   * transaction: the card can not change between the read and the write
+   * @param change gets a copy of the card and returns the new spec, and the new schedule if it moves
+   * @returns the card as it was and as it is now, undefined if there is no such card
+   */
+  public async cardSpec(
+    id: string,
+    change: (card: Card) => { spec: Card['spec']; schedule?: { next: number; prev: number } }
+  ): Promise<{ before: Card; after: Card } | undefined> {
+    return await db.transaction('rw', db.card, async () => {
+      const before = await db.card.get(id as any);
+      if (before === undefined) return undefined;
+      const { spec, schedule } = change({ ...before, spec: { ...before.spec } });
+      const patch = { spec, ...(schedule ?? {}) };
+      await db.card.update(id as any, patch);
+      return { before, after: { ...before, ...patch } };
+    });
+  }
+
+  /**
    * Set the priority of a card, or take it away (undefined: the card goes by its directory again)
    * @returns the priority as it was, undefined if there was none; undefined as a whole if there is no such card
    */

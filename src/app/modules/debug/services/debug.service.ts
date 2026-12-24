@@ -1615,6 +1615,163 @@ export class DebugService {
         );
         check('priority: the help of edit tells about it', (await run('help edit')).out.includes('priority:30'));
 
+        /**
+         * meta fields of a card: max, coef, tip, tags (edit), the counters laps / fails /
+         * maxReached (ask), and find #tag
+         */
+        await run('mkdir MetaDir Q A');
+        const metaDir = await dirIn(root4, 'MetaDir');
+        await this.core.touch(['mq', 'ma'], metaDir, [0]);
+        await this.core.touch(['other', 'o2'], metaDir, []);
+        const metaCards = await db.card.where('owner').equals(metaDir).toArray();
+        const metaCard = metaCards.find((c) => c.contents[0] === 'mq') as Card;
+        const otherCard = metaCards.find((c) => c.contents[0] === 'other') as Card;
+        const metaNow = async () => (await db.card.get(metaCard.id as any)) as Card;
+        const metaAsk = (answers: string[]) => shell.capture('ask MetaDir', answers);
+        const metaDue = async (restMs: number) =>
+          this.core.reschedule(metaCard.id, { prev: Date.now() - restMs, next: Date.now() - 1000 });
+        /** the other card is not due, so ask offers only the one under test */
+        await this.core.reschedule(otherCard.id, { prev: Date.now(), next: Date.now() + 24 * 60 * 60_000 });
+
+        const setMeta = await run(`edit ${metaCard.id} max:2h coef:1.5 tip:\`mq is a test\` tags:#Food,#street`);
+        const metaSpec = (await metaNow()).spec;
+        check(
+          'meta: edit sets max, coef, tip and tags (in the spec, not in the sides) and reports them',
+          setMeta.err === '' &&
+            metaSpec.maxInterval === 2 * 60 * MIN &&
+            metaSpec.coef === 1.5 &&
+            metaSpec.tip === 'mq is a test' &&
+            metaSpec.tags?.join() === 'food,street' &&
+            (await metaNow()).contents.join() === 'mq,ma' &&
+            setMeta.out.includes('max: none -> 00:02:00') &&
+            setMeta.out.includes('coef: default -> 1.5') &&
+            setMeta.out.includes('tags: none -> #food #street'),
+          setMeta.out + setMeta.err + JSON.stringify(metaSpec)
+        );
+
+        await metaDue(60 * MIN);
+        const metaRight = await metaAsk(['ma']);
+        const metaAfterRight = await metaNow();
+        check(
+          'meta: coef 1.5 changes the growth (1 h -> 1.5 h); laps and maxReached count the right answer',
+          about(rest(metaAfterRight), 90 * MIN) &&
+            metaAfterRight.spec.laps === 1 &&
+            about(metaAfterRight.spec.maxReached ?? 0, 90 * MIN) &&
+            metaAfterRight.spec.fails === undefined,
+          metaRight.out + JSON.stringify(metaAfterRight.spec)
+        );
+
+        await run(`edit ${metaCard.id} coef:3`);
+        await metaDue(60 * MIN);
+        await metaAsk(['ma']);
+        const capped = await metaNow();
+        check(
+          'meta: max cuts the next rest (3 h wanted, 2 h allowed); maxReached keeps the longest',
+          about(rest(capped), 120 * MIN) && capped.spec.laps === 2 && about(capped.spec.maxReached ?? 0, 120 * MIN),
+          JSON.stringify(capped.spec) + rest(capped)
+        );
+
+        await metaDue(60 * MIN);
+        const tipAsk = await metaAsk(['/tip', 'ma']);
+        check(
+          'meta: /tip shows the tip of the card, not the answer; the tip makes the rest grow slower (3 -> 2.25)',
+          tipAsk.out.includes('Tip: mq is a test') &&
+            !tipAsk.out.includes('Tip: m_') &&
+            about(rest(await metaNow()), 120 * MIN),
+          tipAsk.out + rest(await metaNow())
+        );
+        /** the limit is 2 h, so 2.25 h is cut too: take it away to see the slower growth itself */
+        await run(`edit ${metaCard.id} max:`);
+        await metaDue(60 * MIN);
+        await metaAsk(['/tip', 'ma']);
+        check(
+          'meta: with the tip the own growth is a quarter less (3 -> 2.25: 1 h becomes 2.25 h)',
+          about(rest(await metaNow()), 135 * MIN),
+          String(rest(await metaNow()) / MIN)
+        );
+
+        await metaDue(60 * MIN);
+        const failed = await metaAsk(['/nullify']);
+        const afterFail = await metaNow();
+        check(
+          'meta: /nullify is a fail (fails + 1); laps and maxReached stay',
+          afterFail.spec.fails === 1 &&
+            afterFail.spec.laps === 4 &&
+            about(afterFail.spec.maxReached ?? 0, 135 * MIN) &&
+            afterFail.next === afterFail.prev,
+          failed.out + JSON.stringify(afterFail.spec)
+        );
+        const nullCmd = await run(`null ${metaCard.id}`);
+        const afterNull = await metaNow();
+        check(
+          'meta: the null command keeps laps, fails and maxReached (the statistics of the card)',
+          nullCmd.err === '' &&
+            afterNull.spec.fails === 1 &&
+            afterNull.spec.laps === 4 &&
+            about(afterNull.spec.maxReached ?? 0, 135 * MIN),
+          JSON.stringify(afterNull.spec)
+        );
+
+        await metaDue(60 * MIN);
+        await metaAsk(['wrong', 'wrong again']);
+        const metaAfterWrong = await metaNow();
+        check(
+          'meta: a wrong answer changes no counter',
+          metaAfterWrong.spec.laps === 4 && metaAfterWrong.spec.fails === 1,
+          JSON.stringify(metaAfterWrong.spec)
+        );
+
+        await run(`edit ${metaCard.id} coef:default`);
+        await metaDue(60 * MIN);
+        await metaAsk(['ma']);
+        check(
+          'meta: max: and coef:default take the settings away, the growth is 2 again',
+          (await metaNow()).spec.maxInterval === undefined &&
+            (await metaNow()).spec.coef === undefined &&
+            about(rest(await metaNow()), 120 * MIN),
+          JSON.stringify((await metaNow()).spec)
+        );
+
+        await run(`edit ${metaCard.id} tags:+night`);
+        const withNight = (await metaNow()).spec.tags?.join();
+        await run(`edit ${metaCard.id} tags:-street`);
+        check(
+          'meta: tags:+x adds, tags:-x takes out',
+          withNight === 'food,night,street' && (await metaNow()).spec.tags?.join() === 'food,night',
+          `${withNight} -> ${(await metaNow()).spec.tags?.join()}`
+        );
+
+        await run(`edit ${otherCard.id} tags:#food`);
+        const byFood = await run('find #food');
+        const byTwo = await run('find #food #night');
+        const byNone = await run('find #nothing');
+        check(
+          'meta: find #tag finds by tags (all must be there), not by the text of the sides',
+          byFood.out.includes(metaCard.id) &&
+            byFood.out.includes(otherCard.id) &&
+            byTwo.out.includes(metaCard.id) &&
+            !byTwo.out.includes(otherCard.id) &&
+            byNone.out.includes('Nothing found'),
+          byFood.out + '|' + byTwo.out + '|' + byNone.out
+        );
+
+        const specBeforeBad = JSON.stringify((await metaNow()).spec);
+        const metaBad = await run(`edit ${metaCard.id} coef:0 max:soon`);
+        const metaTags = await run(`edit ${metaCard.id} tags:#a,+b`);
+        const metaTwice = await run(`edit ${metaCard.id} coef:1 coef:2`);
+        check(
+          'meta: a wrong value, a mixed tag list or a field given twice is refused and changes nothing',
+          metaBad.err.includes('Coef is a number') &&
+            metaTags.err.includes('not both') &&
+            metaTwice.err.includes('twice') &&
+            specBeforeBad === JSON.stringify((await metaNow()).spec),
+          metaBad.err + metaTags.err + metaTwice.err
+        );
+        check(
+          'meta: the help of edit and find tell about coef: and #tags',
+          (await run('help edit')).out.includes('coef:1.5') && (await run('help find')).out.includes('find #food')
+        );
+
         await run('cd /');
         const helpText = (await run('help')).out;
         const missingLine = (command: (typeof COMMANDS)[number]) =>

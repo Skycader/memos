@@ -5,6 +5,7 @@ import { Card, Directory } from '../../database/services/db';
 import { Removed } from '../../database/services/remove.service';
 import { applyPlanToCard, DirChange, DirPlan, planDirectoryEdit } from '../models/directory-edit';
 import { CardSPEC } from '../models/spec.model';
+import { applyMeta, MetaEdit, Result, tally } from '../../repeat/meta';
 import { directoryPriorities } from '../../repeat/queue';
 
 /** how many items one page of a listing holds */
@@ -307,9 +308,12 @@ export class CoreService {
    */
   public async search(
     text: string,
-    scopes: string[]
+    scopes: string[],
+    tags: string[] = []
   ): Promise<{ card: Card; dir: Directory; path: string; shown: string }[]> {
     const needle = text.toLowerCase();
+    /** with tags the text is not looked for in the sides: the card must have every tag */
+    const byTags = tags.length > 0;
     const seen = new Set<string>();
     const paths = new Map<string, { path: string; shown: string }>();
     const found: { card: Card; dir: Directory; path: string; shown: string }[] = [];
@@ -317,7 +321,9 @@ export class CoreService {
       for (const { card, dir } of await this.cardsUnder(scope)) {
         if (seen.has(card.id)) continue;
         seen.add(card.id);
-        if (!card.contents.some((side) => String(side).toLowerCase().includes(needle))) continue;
+        if (byTags) {
+          if (!tags.every((tag) => card.spec.tags?.includes(tag))) continue;
+        } else if (!card.contents.some((side) => String(side).toLowerCase().includes(needle))) continue;
         let named = paths.get(dir.id);
         if (named === undefined) {
           named = { path: await this.pathOf(dir.id), shown: await this.pathOf(dir.id, true) };
@@ -364,6 +370,34 @@ export class CoreService {
     const done = await this.db.update.cardPriority(id, priority ?? undefined);
     if (done === undefined) throw new Error(`There is no card with the id ${id}`);
     return done.before;
+  }
+
+  /**
+   * Change the meta fields of a card (max, coef, tip, tags): see repeat/meta.ts. Nothing else on the
+   * card changes: sides, schedule, counters
+   * @returns the spec as it was and as it is now
+   * @throws Error if there is no such card
+   */
+  public async editCardMeta(id: string, edit: MetaEdit): Promise<{ before: CardSPEC; after: CardSPEC }> {
+    const done = await this.db.update.cardSpec(id, (card) => ({ spec: applyMeta(card.spec, edit) }));
+    if (done === undefined) throw new Error(`There is no card with the id ${id}`);
+    return { before: done.before.spec, after: done.after.spec };
+  }
+
+  /**
+   * A right answer or a failure: the new schedule and the counters are written together, so the
+   * numbers never disagree with the schedule
+   * @param result right: laps + 1, maxReached; fail: fails + 1
+   * @param schedule the schedule the card gets
+   * @returns the card as it is now
+   */
+  public async record(id: string, result: Result, schedule: { next: number; prev: number }): Promise<Card> {
+    const done = await this.db.update.cardSpec(id, (card) => ({
+      spec: tally(card.spec, result, schedule.next - schedule.prev),
+      schedule,
+    }));
+    if (done === undefined) throw new Error(`There is no card with the id ${id}`);
+    return done.after;
   }
 
   /**

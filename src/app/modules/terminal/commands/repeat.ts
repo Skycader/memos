@@ -29,7 +29,7 @@ const MODE_HELP = [
   '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
   '  /nullify          start the card over, due at once',
   '  /same             a right answer, the rest is not made longer',
-  '  /tip              show the answer, letters hidden',
+  '  /tip              the tip of the card, or the answer with letters hidden',
   '  /help             this list',
   '  /exit             leave (exit, done and Esc too)',
 ].join('\n');
@@ -103,7 +103,7 @@ async function askOne(
       if (!line.startsWith('/')) {
         const answer = card.contents[round.answer];
         if (matches(line, answer)) {
-          card = await ctx.core.reschedule(card.id, succeed(at, card, tip));
+          card = await ctx.core.record(card.id, 'right', succeed(at, card, tip));
           ctx.chips([
             { text: 'success', kind: 'ok', icon: 'check' },
             { text: formatSpan(card.next - at), kind: 'time' },
@@ -123,7 +123,8 @@ async function askOne(
       if (command.toLowerCase() === '/help') {
         ctx.out(MODE_HELP);
       } else if (command.toLowerCase() === '/tip') {
-        ctx.out(`Tip: ${mask(card.contents[round.answer])}`);
+        /** the tip of the card, if it has one; else the answer with its letters hidden */
+        ctx.out(`Tip: ${card.spec.tip ?? mask(card.contents[round.answer])}`);
         tip = true;
       } else if (command.toLowerCase() === '/postpone') {
         const span = rest.length ? parseSpan(rest.join('')) : DEFAULT_POSTPONE;
@@ -134,11 +135,12 @@ async function askOne(
         ]);
         return { leave: false, result: 'moved', misses };
       } else if (command.toLowerCase() === '/nullify') {
-        card = await ctx.core.reschedule(card.id, nullify(at));
+        /** the rest is lost down to zero: that is a fail */
+        card = await ctx.core.record(card.id, 'fail', nullify(at));
         ctx.out('Started over: the card is due at once');
         return { leave: false, result: 'moved', misses };
       } else if (command.toLowerCase() === '/same') {
-        card = await ctx.core.reschedule(card.id, same(at, card));
+        card = await ctx.core.record(card.id, 'right', same(at, card));
         ctx.chips([
           { text: 'success', kind: 'ok', icon: 'check' },
           { text: formatSpan(card.next - at), kind: 'time' },

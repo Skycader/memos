@@ -8,7 +8,31 @@ export interface CardSPEC {
    */
   qfields?: number[];
   /**
-   * Max interval
+   * Max interval, ms: the next rest of the card is never longer. Not set: no limit
    */
   maxInterval?: number;
+  /**
+   * Own growth of the rest after a right answer (a number above 0). Not set: GROWTH (2)
+   */
+  coef?: number;
+  /**
+   * The tip of the card, shown by /tip in ask. Not set: the answer with hidden letters
+   */
+  tip?: string;
+  /**
+   * Tags of the card, lower case, without the `#`: food, street. Not set: no tags
+   */
+  tags?: string[];
+  /**
+   * How many right answers the card had. Only a number, no log of when. Not set: 0
+   */
+  laps?: number;
+  /**
+   * How many times the card lost its rest down to zero (/nullify in ask). Not set: 0
+   */
+  fails?: number;
+  /**
+   * The longest rest the card ever had, ms. Never made smaller. Not set: 0
+   */
+  maxReached?: number;
 }

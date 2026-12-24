@@ -1,4 +1,4 @@
-import { formatTime } from '../../repeat/schedule';
+import { formatSpan, formatTime } from '../../repeat/schedule';
 import { parseCardEdits, parseDirectoryEdits } from '../services/edits';
 import { sidesWarning } from '../services/move';
 import { parseSides } from '../services/sides';
@@ -93,6 +93,10 @@ export const edit: TerminalCommand = {
     'edit French icon:  # nothing after the colon: no icon',
     'edit French name:`My French`  # rename the directory itself, the id stays',
     'edit French name:Francais icon:🇫🇷 1:Mot  # all together, in one step',
+    'edit Lzad max:1d  # card: its rest never grows past a day (30m, 2h, 01:00:00; max: removes it)',
+    'edit Lzad coef:1.5  # card: its own growth instead of 2 (coef:default goes back)',
+    'edit Lzad tip:`der Hund, masculine`  # card: the text /tip shows (tip: removes it)',
+    'edit Lzad tags:#food,#street  # card: these tags exactly; tags:+food adds, tags:-food takes out, tags: clears',
     'edit German priority:30  # directory: studied before the ones with a smaller priority',
     'edit Lzad priority:50  # card: its own priority, over the one of its directory',
     'edit German priority:  # nothing after the colon (or default): inherit again',
@@ -102,6 +106,7 @@ export const edit: TerminalCommand = {
     'Numbers are the sides (of a card: its values; of a directory: their names); icon: and name: are the directory itself and are not for cards; next: and prev: are for cards only',
     'Directory: icon: sets the icon, nothing after the colon takes it away; name: sets the title, which must be unique in its directory and can not contain /',
     'priority: is for cards and directories: a whole number, the bigger the earlier it is asked (like a z-index), 0 when nothing is set anywhere; a card or directory without one takes the priority of the directory above; priority: or priority:default removes it',
+    'Card meta: max: is the longest rest (the next rest is cut to it after a right answer), coef: is the growth of the rest (above 0; with /tip it is a quarter less, never below 1), tip: is the text of /tip, tags: are for find #food; they live on the card, not in a side',
     'Card: only the sides you name change; the id, the schedule and the question only marks stay',
     'Card: next: and prev: set when it may be repeated and when it was repeated last: now, 1m, -1m, +2h, 1d; the time is counted from now, not from the old value; s, m, h, d are seconds, minutes, hours, days',
     'Card: it has as many sides as its directory, edit does not add or remove them (edit the directory)',
@@ -129,7 +134,7 @@ export const edit: TerminalCommand = {
     const id = titled?.id ?? what;
 
     if (kind === 'card') {
-      const { sides, times, priority } = parseCardEdits(words);
+      const { sides, times, priority, meta } = parseCardEdits(words);
       const now = Date.now();
       const lines: string[] = [];
 
@@ -155,6 +160,22 @@ export const edit: TerminalCommand = {
         if (times.prev !== undefined)
           lines.push(`  prev: ${formatTime(was.prev)} -> ${formatTime(card.prev)}`);
         changed++;
+      }
+
+      if (meta !== undefined) {
+        const { before, after } = await ctx.core.editCardMeta(id, meta);
+        const shownSpan = (value: number | undefined) => (value === undefined ? 'none' : formatSpan(value));
+        const shownText = (value: string | undefined) => (value === undefined ? 'none' : show(value));
+        const shownTags = (value: string[] | undefined) => (value?.length ? value.map((tag) => '#' + tag).join(' ') : 'none');
+        const note = (name: string, was: string, now: string) => {
+          if (was === now) return;
+          lines.push(`  ${name}: ${was} -> ${now}`);
+          changed++;
+        };
+        if (meta.maxInterval !== undefined) note('max', shownSpan(before.maxInterval), shownSpan(after.maxInterval));
+        if (meta.coef !== undefined) note('coef', String(before.coef ?? 'default'), String(after.coef ?? 'default'));
+        if (meta.tip !== undefined) note('tip', shownText(before.tip), shownText(after.tip));
+        if (meta.tags !== undefined) note('tags', shownTags(before.tags), shownTags(after.tags));
       }
 
       if (priority !== undefined) {

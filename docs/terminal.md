@@ -165,6 +165,28 @@ what has one set. Stored as the optional `priority` of `Directory` and `Card` (D
 index, no upgrade needed: a missing value is "inherit"); it goes through `export` and `import`
 ([exchange.md](exchange.md)).
 
+### Meta fields of a card
+
+Settings and statistics that live **on the card** (in its `spec`, so they are not sides and `export`/`import`
+carry them in the `spec` cell). Set with `edit <card id> ...`, the words can go together and with sides:
+
+| Word | Meaning |
+| --- | --- |
+| `max:1d` | the longest rest: after a right answer the next rest is cut to it (`30m`, `2h`, `1d`, `01:00:00`); `max:` removes it |
+| `coef:1.5` | the own growth of the rest instead of 2 (a number above 0, up to 100); `coef:default` goes back |
+| `tip:`text`` | the text `/tip` shows; `tip:` removes it |
+| `tags:#food,#street` | these tags exactly; `tags:+food` adds, `tags:-food` takes out, `tags:` clears |
+
+The order of a right answer: the growth (`coef`, else 2) -> the cut to `max`. With a **tip** the growth is a
+quarter less (`2` becomes `1.5` as before, an own `coef` is multiplied by `0.75` and never goes below `1`).
+Without a tip text `/tip` still shows the answer with hidden letters. `find #food #street` finds the cards that
+have **all** the tags (a search by tags; with any other word the words are a plain text).
+
+Three **counters** are plain numbers on the card, no log of when: `laps` (right answers, also `/same`),
+`fails` (the rest was lost down to zero: `/nullify` in `ask`; a wrong answer is not a fail, it changes nothing),
+`maxReached` (the longest rest the card ever had, never made smaller). The `null` command does **not** reset them.
+The code is in `repeat/meta.ts` and `repeat/schedule.ts`; every spec of an old card has none of these fields.
+
 ### Starting over from the terminal (`nullify`, alias `null`)
 
 `nullify <card id | directory>` is the `/nullify` of `ask` as a command: `prev = next = now`, the card

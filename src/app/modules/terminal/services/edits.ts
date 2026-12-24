@@ -1,3 +1,4 @@
+import { MetaEdit, parseCoef, parseMaxInterval, parseTags } from '../../repeat/meta';
 import { parseOffset } from '../../repeat/schedule';
 
 /**
@@ -70,11 +71,25 @@ export function parseCardEdits(words: string[]): {
   times: TimeEdits;
   /** a number sets, null takes the priority away, undefined leaves it */
   priority?: number | null;
+  /** max:, coef:, tip: and tags: of the card, see repeat/meta.ts */
+  meta?: MetaEdit;
 } {
   const times: TimeEdits = {};
   const sideWords: string[] = [];
+  const meta: MetaEdit = {};
   let priority: number | null | undefined;
   for (const word of words) {
+    const field = /^(max|coef|tip|tags):([\s\S]*)$/.exec(word);
+    if (field) {
+      const [, key, value] = field;
+      const name = key === 'max' ? 'maxInterval' : (key as 'coef' | 'tip' | 'tags');
+      if (meta[name] !== undefined) throw new Error(`${key}: is given twice`);
+      if (key === 'max') meta.maxInterval = parseMaxInterval(value);
+      else if (key === 'coef') meta.coef = parseCoef(value);
+      else if (key === 'tip') meta.tip = value.trim() === '' ? null : value;
+      else meta.tags = parseTags(value);
+      continue;
+    }
     const given = /^priority:([\s\S]*)$/.exec(word);
     if (given) {
       if (priority !== undefined) throw new Error('priority: is given twice');
@@ -94,6 +109,7 @@ export function parseCardEdits(words: string[]): {
     sides: sideWords.length > 0 ? parseEdits(sideWords) : [],
     times,
     ...(priority === undefined ? {} : { priority }),
+    ...(Object.keys(meta).length === 0 ? {} : { meta }),
   };
 }
 

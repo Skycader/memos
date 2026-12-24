@@ -115,12 +115,42 @@ export function formatTime(ms: number): string {
   );
 }
 
+/** the settings of a card that change how its rest grows (the same names as in CardSPEC) */
+export interface Tuning {
+  /** own growth, above 0; not set: GROWTH */
+  coef?: number;
+  /** the rest is never longer than this, ms; not set: no limit */
+  maxInterval?: number;
+}
+
+/** a card as far as growing is concerned: its moments and, if it has any, its settings */
+export type Growing = Schedule & { spec?: Tuning };
+
+/**
+ * How many times the rest grows for a card: its own `coef`, else GROWTH. With a tip the growth
+ * is paid for with a quarter less (GROWTH_WITH_TIP / GROWTH = 0.75): 2 becomes 1.5, 1.5 becomes
+ * 1.125; it never goes below 1, so a right answer after a tip does not shorten the rest
+ */
+export function growthOf(card: Growing, tip = false): number {
+  const own = card.spec?.coef;
+  const coef = own !== undefined && Number.isFinite(own) && own > 0 ? own : undefined;
+  if (!tip) return coef ?? GROWTH;
+  return coef === undefined ? GROWTH_WITH_TIP : Math.max(1, coef * (GROWTH_WITH_TIP / GROWTH));
+}
+
+/** the schedule cut to the `maxInterval` of the card: `next` is at most `now + maxInterval` */
+function capped(schedule: Schedule, now: number, maxInterval?: number): Schedule {
+  if (maxInterval === undefined || !(maxInterval > 0)) return schedule;
+  return { prev: schedule.prev, next: Math.min(schedule.next, now + maxInterval) };
+}
+
 /**
  * The right answer: the card comes back after a longer rest than before
  * @param tip a tip was used, the rest grows slower
+ * The card may have its own `coef` (growth) and `maxInterval` (a limit of the rest), see Tuning
  */
-export function succeed(now: number, card: Schedule, tip = false): Schedule {
-  return grow(now, card, tip ? GROWTH_WITH_TIP : GROWTH);
+export function succeed(now: number, card: Growing, tip = false): Schedule {
+  return capped(grow(now, card, growthOf(card, tip)), now, card.spec?.maxInterval);
 }
 
 /**
@@ -159,8 +189,8 @@ export function nullify(now: number): Schedule {
 }
 
 /** `/same`: literally a right answer, but the growth is 1: the same rest as before */
-export function same(now: number, card: Schedule): Schedule {
-  return grow(now, card, 1);
+export function same(now: number, card: Growing): Schedule {
+  return capped(grow(now, card, 1), now, card.spec?.maxInterval);
 }
 
 /**

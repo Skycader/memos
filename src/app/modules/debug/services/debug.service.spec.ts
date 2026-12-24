@@ -48,6 +48,15 @@ describe('DebugService', () => {
     expect(failed).toEqual([]);
     expect(report).toContain('✔ nullify: a directory with confirm resets all cards below it and no others');
     expect(report).toContain('✔ nullify: a card is reset at once without a question');
+    /** the checks of later stages must really have run, not only not failed */
+    for (const name of [
+      'priority: German (30) goes before History (20)',
+      'priority import: a version 1 file',
+      'meta: edit sets max, coef, tip and tags',
+      'meta: /nullify is a fail',
+      'meta: find #tag finds by tags',
+    ])
+      expect(report).toContain('✔ ' + name);
     expect(report).toMatch(/\d+ passed, 0 failed/);
   }, 120_000);
 });

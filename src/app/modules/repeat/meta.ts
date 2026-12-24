@@ -1,0 +1,147 @@
+import { CardSPEC } from '../core/models/spec.model';
+import { DAY, HOUR, MINUTE, parseSpan } from './schedule';
+
+/**
+ * The meta fields of a card (`maxInterval`, `coef`, `tip`, `tags` and the counters `laps`, `fails`,
+ * `maxReached`): parsing what the user types, and the pure rules that change a spec.
+ * They live in the `spec` of the card, so export and import carry them with it.
+ * Pure: no Angular, no Dexie.
+ */
+
+/** the largest own growth: more is certainly a typo */
+export const COEF_MAX = 100;
+
+/** the words that take a setting away: `max:`, `max:default`, `max:none` */
+const NONE = ['', 'default', 'none'];
+
+/**
+ * The longest rest, as the user types it: `1d`, `30m`, `2h`, or `dd:hh:mm` like the chips show
+ * (`01:00:00` is a day). Nothing, `default` or `none` takes the limit away (null)
+ * @throws Error if it is not a time or is zero
+ */
+export function parseMaxInterval(text: string): number | null {
+  const value = text.trim();
+  if (NONE.includes(value.toLowerCase())) return null;
+  const clock = /^(\d+):(\d{1,2}):(\d{1,2})$/.exec(value);
+  if (clock) {
+    const span = Number(clock[1]) * DAY + Number(clock[2]) * HOUR + Number(clock[3]) * MINUTE;
+    if (!(span > 0)) throw new Error(`The longest rest can not be zero, not "${text}"`);
+    return span;
+  }
+  return parseSpan(value);
+}
+
+/**
+ * The own growth of a card: a number above 0, a comma is fine (`1,5`). Nothing or `default` takes
+ * it away (null): the growth is 2 again
+ * @throws Error if it is not a number from above 0 to COEF_MAX
+ */
+export function parseCoef(text: string): number | null {
+  const value = text.trim().replace(',', '.');
+  if (NONE.includes(value.toLowerCase())) return null;
+  const number = /^\d+(\.\d+)?$/.test(value) ? Number(value) : NaN;
+  if (!(number > 0 && number <= COEF_MAX))
+    throw new Error(`Coef is a number above 0 (1.5, 1.1, 3), or default, not "${text}"`);
+  return number;
+}
+
+/** what `tags:` asks: replace all, or add and take out some */
+export interface TagsEdit {
+  set?: string[];
+  add?: string[];
+  remove?: string[];
+}
+
+/**
+ * One tag as it is kept: no `#`, lower case. Letters, digits, `_` and `-` only
+ * @throws Error on anything else
+ */
+export function normalizeTag(text: string): string {
+  const tag = text.trim().replace(/^#/, '').toLocaleLowerCase();
+  if (!/^[\p{L}\p{N}_-]+$/u.test(tag)) throw new Error(`A tag is a word like food or #food, not "${text}"`);
+  return tag;
+}
+
+/**
+ * `tags:` words, comma separated
+ *   #food,#street  ->  set: the tags are exactly these
+ *   +food,+street  ->  add
+ *   -food          ->  take out
+ *   (nothing)      ->  none: the tags are cleared
+ * a list is either plain tags or +/- ones, not both
+ * @throws Error on a bad tag or a mixed list
+ */
+export function parseTags(text: string): TagsEdit {
+  const words = text
+    .split(',')
+    .map((word) => word.trim())
+    .filter((word) => word !== '');
+  if (words.length === 0) return { set: [] };
+
+  const add = words.filter((word) => word.startsWith('+')).map((word) => normalizeTag(word.slice(1)));
+  const remove = words.filter((word) => word.startsWith('-')).map((word) => normalizeTag(word.slice(1)));
+  const plain = words.filter((word) => !/^[+-]/.test(word)).map(normalizeTag);
+  if (plain.length > 0 && add.length + remove.length > 0)
+    throw new Error('Tags: either a list (#food,#street) or changes (+food,-street), not both');
+  if (plain.length > 0) return { set: [...new Set(plain)] };
+  return { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) };
+}
+
+/** the tags after an edit, sorted and without repeats */
+export function applyTags(current: string[] | undefined, edit: TagsEdit): string[] {
+  const tags = new Set(edit.set ?? current ?? []);
+  for (const tag of edit.add ?? []) tags.add(tag);
+  for (const tag of edit.remove ?? []) tags.delete(tag);
+  return [...tags].sort();
+}
+
+/**
+ * What `edit` asks of the meta fields: a value sets, null takes it away, not there leaves it
+ */
+export interface MetaEdit {
+  maxInterval?: number | null;
+  coef?: number | null;
+  /** the text of the tip; null (typed as nothing) takes it away */
+  tip?: string | null;
+  tags?: TagsEdit;
+}
+
+/**
+ * The spec after the edit. A field that is taken away, or an empty list of tags, is not kept
+ * at all, so a card without settings looks as it did before
+ */
+export function applyMeta(spec: CardSPEC, edit: MetaEdit): CardSPEC {
+  const next: CardSPEC = { ...spec };
+  const put = <K extends 'maxInterval' | 'coef' | 'tip'>(key: K, value: CardSPEC[K] | null | undefined) => {
+    if (value === undefined) return;
+    if (value === null) delete next[key];
+    else next[key] = value;
+  };
+  put('maxInterval', edit.maxInterval);
+  put('coef', edit.coef);
+  put('tip', edit.tip);
+  if (edit.tags !== undefined) {
+    const tags = applyTags(spec.tags, edit.tags);
+    if (tags.length > 0) next.tags = tags;
+    else delete next.tags;
+  }
+  return next;
+}
+
+/** what happened to a card in `ask` that the counters count */
+export type Result = 'right' | 'fail';
+
+/**
+ * The counters after a result. Only numbers are kept, no log of when:
+ * · right: `laps` + 1, and `maxReached` becomes the new rest if that is the longest so far
+ * · fail:  `fails` + 1 (the rest was lost down to zero); `laps` and `maxReached` stay
+ * @param rest the rest the card got, ms (only for `right`)
+ */
+export function tally(spec: CardSPEC, result: Result, rest = 0): CardSPEC {
+  if (result === 'fail') return { ...spec, fails: (spec.fails ?? 0) + 1 };
+  return {
+    ...spec,
+    laps: (spec.laps ?? 0) + 1,
+    maxReached: Math.max(spec.maxReached ?? 0, Math.round(rest)),
+  };
+}
