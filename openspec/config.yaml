@@ -28,6 +28,14 @@ context: |
   ask) also resets spec.review to 0. `ask r max` ranks by interval (next - prev) desc, then
   spec.review asc, then id. Randomness is allowed only to choose the card in plain `ask r`, never
   to choose sides. No lastAudit timestamps, no cooldown, no second schedule.
+  `ls` sorting: `rotten = max(0, now - next) / max(next - prev, MIN_INTERVAL)` (0 while not due),
+  named "rotten", not "integrity"; 6h overdue of 24h = 25%, 10h of 100h = 10%. `ls -s` requires a
+  criterion (`rotten|r`, `interval|i`, `last-repeat|last`, `repeat-in|in`, `queue|q`) with optional
+  `:asc|:desc`; defaults are rotten desc, interval desc, last-repeat desc, repeat-in asc; queue is
+  fixed dueOrder followed by the rest; ties break by id. `-all` removes the card limit and implies
+  -s queue unless an explicit -s is given. `page[:size]` skips (page-1)*size with size default 10.
+  Directories are always shown in full with no cap. Cards are gathered recursively only at `/`,
+  otherwise direct only. Sort before slicing; do not change table columns.
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.
