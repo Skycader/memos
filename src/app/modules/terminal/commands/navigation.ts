@@ -1,4 +1,5 @@
 import { cardTable, dirTable } from '../services/listing';
+import { LS_PAGE_SIZE, LsSort, parseSort, slicePage, SORT_WORDS, sortCards } from '../services/ls-sort';
 import { TerminalCommand } from './command';
 
 export const cd: TerminalCommand = {
@@ -58,25 +59,45 @@ export const pwd: TerminalCommand = {
   },
 };
 
-const LS_USAGE = 'Usage: ls [d|c] [full] [page]';
+const LS_USAGE = 'Usage: ls [d|c|dc] [full|-f] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]';
 
 /**
  * What ls was asked for. In any order:
  * · d or -d: directories, c or -c: cards, dc or -dc: both; nothing given means both
  * · f, -f, full or -full: the full table of cards, with the meta fields and the counters
- * · a number: the page (the first one by default)
+ * · -all: no limit of cards, in the order of the queue unless `-s` says another
+ * · -s <criterion[:asc|:desc]>: the order of the cards (see ls-sort.ts); a bare -s is an error
+ * · page or page:size: the piece of the sorted cards to show (the first page, 10 cards, by default)
  */
 export function lsOptions(args: string[]) {
   let dirs = false;
   let cards = false;
   let full = false;
+  let all = false;
   let page: number | undefined;
+  let size: number | undefined;
+  let sort: LsSort | undefined;
 
-  for (const arg of args) {
-    if (/^\d+$/.test(arg)) {
+  for (let at = 0; at < args.length; at++) {
+    const arg = args[at];
+    if (/^\d+(:\d+)?$/.test(arg)) {
       if (page !== undefined) throw new Error(LS_USAGE);
-      page = Number(arg);
+      const [first, second] = arg.split(':');
+      page = Number(first);
       if (page < 1) throw new Error('Pages are counted from 1');
+      if (second !== undefined) {
+        size = Number(second);
+        if (size < 1) throw new Error('A page holds 1 card or more');
+      }
+      continue;
+    }
+    if (arg.toLowerCase() === '-all') {
+      all = true;
+      continue;
+    }
+    if (arg === '-s') {
+      if (sort !== undefined || at + 1 >= args.length) throw new Error(LS_USAGE);
+      sort = parseSort(args[++at]);
       continue;
     }
     if (['f', '-f', 'full', '-full'].includes(arg.toLowerCase())) {
@@ -90,59 +111,99 @@ export function lsOptions(args: string[]) {
   }
 
   if (!dirs && !cards) dirs = cards = true;
-  return { dirs, cards, full, page: page ?? 1 };
+  return {
+    dirs,
+    cards,
+    full,
+    all,
+    /** -all brings the order of the queue, unless another one is asked for */
+    sort: sort ?? (all ? ({ key: 'queue', desc: true } as LsSort) : undefined),
+    page: page ?? 1,
+    size: size ?? LS_PAGE_SIZE,
+    /** -all without a page: every card, no cut */
+    whole: all && page === undefined,
+  };
+}
+
+/** the `-s` of an order, as it is typed: for the hint of the next page */
+function sortWord(sort: LsSort): string {
+  return sort.key === 'queue' ? 'queue' : `${sort.key}:${sort.desc ? 'desc' : 'asc'}`;
 }
 
 export const ls: TerminalCommand = {
   name: 'ls',
   group: 'navigation',
-  usage: 'ls [d|c] [full] [page]',
-  description: 'list directories and cards here, as tables',
+  usage: 'ls [d|c|dc] [full|-f] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]',
+  description: 'list directories and cards here, as tables, sorted if you want',
   why:
     'Shows what is in the current directory as two tables: directories and cards, with their ids ' +
     '(rm and edit need the id of a card). With full the cards also show everything they carry ' +
-    'besides their sides: the rest, the priority, the meta fields and the counters.',
+    'besides their sides. With -s the cards come in the order you ask for, for example the most rotten first.',
   examples: [
-    'ls  # directories and cards',
+    'ls  # all directories and the first 10 cards',
     'ls d  # only directories (ls -d works too)',
     'ls c  # only cards (ls -c works too)',
     'ls full  # cards with priority, max, coef, laps, fails, rew, best, tags and tip (ls f too)',
-    'ls c f 2  # the second page of cards, in full',
-    'ls 2  # the second page',
+    'ls -s rotten  # the most rotten cards first (ls -s r)',
+    'ls -s i:asc  # the shortest rest first',
+    'ls -all  # every card, in the order of the queue',
+    'ls -all 2:100  # 100 cards from the 101st, in the order of the queue',
+    'ls c f 2  # the second page of 10 cards, in full',
+    'ls 3:5  # cards 11 to 15',
   ],
   notes: [
-    'A page holds 20 items, directories first, then cards; the last line says which page it is',
+    'Directories are always all of them, with no limit; the cards are cut: a page is 10 cards, page:size sets the size',
+    'The cards are sorted first and cut after, so page 2 is the next piece of the sorted list',
+    '-s rotten (r): how much of its own rest a card has spent late, 0 while it is not due; interval (i): next - prev; last-repeat (last): now - prev; repeat-in (in): next - now; queue (q): the order of ask, due cards first, then the rest',
+    'The default directions are rotten, interval and last-repeat from the biggest, repeat-in from the smallest; :asc and :desc change them (not for queue); equal cards go by id',
+    'rotten is not the need of ask: it is not divided by coef, so 6 h late with a rest of 24 h is 25%',
+    '-all takes the limit off and sorts as queue, unless -s says another order; -s alone with nothing after it is an error',
+    'In the root / the cards of the whole tree are listed; in any other directory only the cards that lie in it',
     'Directories: id, name (icon and title), sides, and prio when one of them has a priority',
     'Cards: id, one column per side (a question only side starts with ?), next (due, or in dd:hh:mm)',
     'Full cards add: rest (the planned wait, dd:hh:mm), prio, max (the longest rest allowed), coef (own growth), laps (right answers), fails (rests lost down to zero), rew (early repeats of ask r), best (the longest rest it ever had), tags and tip; - is a field that is not set',
     'Without full, prio shows only when a card on the page has a priority',
   ],
   async run(args, ctx) {
-    const { dirs, cards, full, page } = lsOptions(args);
+    const { dirs, cards, full, all, sort, page, size, whole } = lsOptions(args);
     const here = ctx.terminal.getCDI();
-    const listing = await ctx.core.list(here, { dirs, cards }, page);
     const now = Date.now();
+    const scope = await ctx.core.listScope(here, { dirs, cards }, here === '/');
+
+    /** sorted first, cut after */
+    const sorted = sort
+      ? sortCards(scope.cards, now, sort, sort.key === 'queue' ? await ctx.core.priorities() : undefined)
+      : scope.cards;
+    const pages = Math.max(1, Math.ceil(sorted.length / size));
+    if (!whole && page > pages)
+      throw new Error(`There is no page ${page}: the listing has ${pages} page${pages === 1 ? '' : 's'}`);
+    const shown = slicePage(sorted, page, size, whole);
 
     const lines: string[] = [];
-    if (listing.dirs.length > 0) lines.push(...dirTable(listing.dirs, full));
-    if (listing.cards.length > 0) {
+    if (scope.dirs.length > 0) lines.push(...dirTable(scope.dirs, full));
+    if (shown.length > 0) {
       if (lines.length > 0) lines.push('');
       const owner = await ctx.core.dir(here);
-      lines.push(...cardTable(listing.cards, owner?.fields ?? [], now, full));
+      lines.push(...cardTable(shown, owner?.fields ?? [], now, full));
     }
-    if (listing.pages > 1) {
-      /** the hint repeats the filter, so the next page is of the same listing */
-      const filter = (dirs && !cards ? 'd ' : cards && !dirs ? 'c ' : '') + (full ? 'full ' : '');
-      const next =
-        listing.page < listing.pages
-          ? ` (ls ${filter}${listing.page + 1} for the next page)`
-          : '';
+    if (!whole && pages > 1) {
+      /** the hint repeats the listing, so the next page is of the same one */
+      const filter =
+        (dirs && !cards ? 'd ' : cards && !dirs ? 'c ' : '') +
+        (full ? 'full ' : '') +
+        (all ? '-all ' : '') +
+        (sort && !(all && sort.key === 'queue') ? `-s ${sortWord(sort)} ` : '');
+      const more = size === LS_PAGE_SIZE ? `${page + 1}` : `${page + 1}:${size}`;
+      const next = page < pages ? ` (ls ${filter}${more} for the next page)` : '';
       if (lines.length > 0) lines.push('');
-      lines.push(`╰─ page ${listing.page} of ${listing.pages}${next}`);
+      lines.push(`╰─ page ${page} of ${pages}${next}`);
     }
     if (lines.length > 0) ctx.out(lines.join('\n'));
   },
   async complete(partial) {
-    return ['d', 'c', 'full', '-d', '-c'].filter((name) => name.startsWith(partial));
+    const words = ['d', 'c', 'dc', 'full', '-d', '-c', '-f', '-all', '-s'];
+    /** after `-s` the criteria are offered, with the directions */
+    const criteria = SORT_WORDS.flatMap((name) => [name, `${name}:asc`, `${name}:desc`]);
+    return [...words, ...criteria].filter((name) => name.startsWith(partial));
   },
 };

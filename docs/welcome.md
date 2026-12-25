@@ -124,7 +124,7 @@ npx ng build                                # production build (output in dist/,
 
 ## Where the work stands
 
-- Working: directories and cards, `ls` with pages (20 per page), CSV export / import, `doctor`
+- Working: directories and cards, `ls` with sorting (`-s`) and pages (10 cards per page), CSV export / import, `doctor`
   (finds orphans, moves them to `/lost+found`), `seed` (demo data), themes and fonts, a generated
   `help`, Tab completion, history, selection that stays selected.
 - **Git:** all recent work is on the branch `feature/terminal-registry` and is **not merged into

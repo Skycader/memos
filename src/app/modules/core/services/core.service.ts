@@ -11,13 +11,10 @@ import { directoryPriorities } from '../../repeat/queue';
 /** how many items one page of a listing holds */
 export const PAGE_SIZE = 20;
 
-/** one page of a directory listing */
-export interface Listing {
+/** what a directory holds, all of it: the sorting and the page are cut later (see terminal/services/ls-sort.ts) */
+export interface Scope {
   dirs: Directory[];
   cards: Card[];
-  /** counted from 1 */
-  page: number;
-  pages: number;
 }
 
 @Injectable({
@@ -170,35 +167,26 @@ export class CoreService {
   }
 
   /**
-   * One page of what a directory holds: directories first (by title), then cards.
-   * The two kinds are one list cut into pages of PAGE_SIZE, so a page may hold both
-   * @param kinds what to list
-   * @param page counted from 1
-   * @throws Error if the page does not exist
+   * Everything `ls` may show of a directory, not cut: all the directories directly in it (by title) and
+   * the cards. The cards have to be all there to be sorted before the page is taken from them
+   * @param kinds what to read
+   * @param recursive the cards of the whole tree under the directory (the root), not only the direct ones;
+   * the directories are the direct children either way
    */
-  public async list(
+  public async listScope(
     owner: string,
     kinds: { dirs: boolean; cards: boolean },
-    page: number
-  ): Promise<Listing> {
+    recursive: boolean
+  ): Promise<Scope> {
     const dirs = kinds.dirs
       ? [...(await this.db.get.dirByOwner(owner))].sort((a, b) => a.title.localeCompare(b.title))
       : [];
-    const cardCount = kinds.cards ? await this.db.get.countCardsByOwner(owner) : 0;
-
-    const pages = Math.max(1, Math.ceil((dirs.length + cardCount) / PAGE_SIZE));
-    if (page < 1 || page > pages)
-      throw new Error(`There is no page ${page}: the listing has ${pages} page${pages === 1 ? '' : 's'}`);
-
-    const from = (page - 1) * PAGE_SIZE;
-    const dirsHere = dirs.slice(from, from + PAGE_SIZE);
-    const room = PAGE_SIZE - dirsHere.length;
-    const cards =
-      kinds.cards && room > 0
-        ? await this.db.get.cardsByOwner(owner, room, Math.max(0, from - dirs.length))
-        : [];
-
-    return { dirs: dirsHere, cards, page, pages };
+    const cards = !kinds.cards
+      ? []
+      : recursive
+        ? (await this.db.get.cardsUnder(owner)).map(({ card }) => card)
+        : await this.db.get.cardsOfOwner(owner);
+    return { dirs, cards };
   }
 
   /**

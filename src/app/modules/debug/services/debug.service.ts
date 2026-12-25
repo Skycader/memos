@@ -442,7 +442,8 @@ export class DebugService {
         );
 
         /**
-         * ls pages: 3 directories and 45 cards are 48 items, so 3 pages of 20, 20 and 8
+         * ls pages: the directories are always all of them; the cards are cut in pages of 10: 45 cards are
+         * 5 pages of 10, 10, 10, 10 and 5
          */
         await run('mkdir Pages Q A');
         const pagesId = (await this.core.lsdir(root4, 0)).find((dir) => dir.title === 'Pages')?.id ?? '';
@@ -464,24 +465,31 @@ export class DebugService {
         const idsOf = (text: string) => rowsOf(text, 'Cards').map((row) => row.split(/\s+/)[0]);
         const page1 = (await run('ls')).out;
         const page2 = (await run('ls 2')).out;
-        const page3 = (await run('ls 3')).out;
+        const page5 = (await run('ls 5')).out;
         check(
-          'ls: the first page has the directories, then cards, and says "page 1 of 3"',
+          'ls: the first page has all the directories, then 10 cards, and says "page 1 of 5"',
           count(page1, 'DIR') === 3 &&
-            count(page1, 'CARD') === 17 &&
-            page1.includes('page 1 of 3') &&
+            count(page1, 'CARD') === 10 &&
+            page1.includes('page 1 of 5') &&
             page1.includes('ls 2 for the next page'),
           page1.split('\n').slice(-2).join(' | ')
         );
         check(
-          'ls 2 and ls 3: the next pages, the last one without a next-page hint',
-          count(page2, 'CARD') === 20 &&
-            page2.includes('page 2 of 3') &&
-            count(page3, 'CARD') === 8 &&
-            page3.includes('page 3 of 3') &&
-            !page3.includes('for the next page')
+          'ls 2 and ls 5: the next pages keep all the directories, the last one has no next-page hint',
+          count(page2, 'DIR') === 3 &&
+            count(page2, 'CARD') === 10 &&
+            page2.includes('page 2 of 5') &&
+            count(page5, 'CARD') === 5 &&
+            page5.includes('page 5 of 5') &&
+            !page5.includes('for the next page')
         );
-        const allIds = [...idsOf(page1), ...idsOf(page2), ...idsOf(page3)];
+        const allIds = [
+          ...idsOf(page1),
+          ...idsOf(page2),
+          ...idsOf((await run('ls 3')).out),
+          ...idsOf((await run('ls 4')).out),
+          ...idsOf(page5),
+        ];
         check(
           'ls: the pages together hold every card exactly once',
           allIds.length === 45 && new Set(allIds).size === 45,
@@ -491,16 +499,16 @@ export class DebugService {
         check(
           'ls c: pages count only cards, and the hint keeps the filter',
           count(cardPage, 'DIR') === 0 &&
-            count(cardPage, 'CARD') === 20 &&
-            cardPage.includes('page 1 of 3') &&
+            count(cardPage, 'CARD') === 10 &&
+            cardPage.includes('page 1 of 5') &&
             cardPage.includes('ls c 2 for the next page') &&
-            (await run('ls 3 c')).out.includes('page 3 of 3') &&
+            (await run('ls 3 c')).out.includes('page 3 of 5') &&
             (await run('ls d')).out.includes('page') === false
         );
-        const farPage = await run('ls 4');
+        const farPage = await run('ls 6');
         check(
           'ls: a page that does not exist, page 0 and two page numbers are errors',
-          farPage.err.includes('no page 4') &&
+          farPage.err.includes('no page 6') &&
             (await run('ls 0')).err.includes('counted from 1') &&
             (await run('ls 1 2')).err.includes('Usage: ls'),
           farPage.err
@@ -513,6 +521,109 @@ export class DebugService {
         /** put the scene back: the rest of the scenario expects /__test__ with one directory */
         await run(`cd /${TEST_TITLE}`);
         await this.core.removeDir(pagesId);
+
+        /**
+         * ls -s / -all / page:size: the cards are sorted first and cut after; the directories are never cut;
+         * the cards of the whole tree are listed at / only
+         */
+        await run('mkdir SortDir Q A');
+        const sortDir = (await this.core.lsdir(root4, 0)).find((dir) => dir.title === 'SortDir')?.id ?? '';
+        for (let i = 1; i <= 12; i++) await this.core.mkdir(sortDir, '📁', `sd${String(i).padStart(2, '0')}`, []);
+        for (const name of ['s1', 's2', 's3']) await this.core.touch([name, name + 'a'], sortDir);
+        const sortCardsDb = (await db.card.where('owner').equals(sortDir).toArray()).sort((a, b) =>
+          a.contents[0] < b.contents[0] ? -1 : 1
+        );
+        const sNow = Date.now();
+        const sHour = 3_600_000;
+        /**
+         * s1: 6 h late, rest 24 h  -> rotten 25%      s2: 10 h late, rest 100 h -> rotten 10%
+         * s3: not due, rest 300 h, due in 50 h
+         */
+        const sShape: [number, number, number][] = [
+          [24, 6, 0],
+          [100, 10, 0],
+          [300, -50, 0],
+        ];
+        for (const [at, [rest, late]] of sShape.entries())
+          await db.card.update(sortCardsDb[at].id as any, {
+            next: sNow - late * sHour,
+            prev: sNow - late * sHour - rest * sHour,
+          });
+        const sIds = sortCardsDb.map((card) => card.id);
+        const order = (text: string) =>
+          idsOf(text)
+            .filter((id) => sIds.includes(id))
+            .map((id) => sIds.indexOf(id) + 1)
+            .join('');
+        await run('cd SortDir');
+        check(
+          'ls -s: rotten (r) puts the more rotten first: 25% before 10% before not due',
+          order((await run('ls c -s rotten')).out) === '123' && order((await run('ls c -s r')).out) === '123'
+        );
+        check(
+          'ls -s: interval is the longest first by default (3, 2, 1), i:asc reverses it',
+          order((await run('ls c -s interval')).out) === '321' && order((await run('ls c -s i:asc')).out) === '123'
+        );
+        check(
+          'ls -s: last-repeat (last) is now - prev from the biggest, repeat-in (in) from the soonest',
+          order((await run('ls c -s last')).out) === '321' &&
+            order((await run('ls c -s in')).out) === '213' &&
+            order((await run('ls c -s in:desc')).out) === '312' &&
+            order((await run('ls c -s rotten:asc')).out).length === 3
+        );
+        check(
+          'ls -s queue: the order of ask, due cards first, then the rest; a direction does not change it',
+          order((await run('ls c -s queue')).out) === '123' &&
+            order((await run('ls c -s q:asc')).out) === '123' &&
+            order((await run('ls c -all')).out) === '123'
+        );
+
+        const sd = await run('ls d -s rotten');
+        check(
+          'ls: all 12 directories are listed, there is no cap on them; the cards stay 3',
+          rowsOf(sd.out, 'Directories').length === 12 && rowsOf((await run('ls')).out, 'Directories').length === 12
+        );
+        check(
+          'ls -s: a bare -s, an unknown criterion, a bad direction, page 0 and size 0 are errors',
+          (await run('ls -s')).err.includes('Usage: ls') &&
+            (await run('ls -s nope')).err.includes('Sort by rotten') &&
+            (await run('ls -s r:up')).err.includes('Sort by rotten') &&
+            (await run('ls 0')).err.includes('counted from 1') &&
+            (await run('ls 1:0')).err.includes('1 card or more')
+        );
+
+        /** page:size on the sorted list: 3 cards, size 2 */
+        const sizeTwo = await run('ls c -s i 1:2');
+        const sizeTwoB = await run('ls c -s i 2:2');
+        check(
+          'ls page:size: 2 cards a page, cut after sorting (3, 2 then 1); the hint keeps the order and the size',
+          order(sizeTwo.out) === '32' &&
+            order(sizeTwoB.out) === '1' &&
+            sizeTwo.out.includes('page 1 of 2') &&
+            sizeTwo.out.includes('ls c -s interval:desc 2:2 for the next page') &&
+            (await run('ls c -all 2:2')).out.includes('page 2 of 2'),
+          sizeTwo.out
+        );
+        check(
+          'ls -all: no limit of cards (the order of the queue); -all 2 skips 10 and shows the rest',
+          rowsOf((await run('ls c -all')).out, 'Cards').length === 3 &&
+            rowsOf((await run('ls c -all 2')).out, 'Cards').length === 0 &&
+            (await run('ls c -all -s i')).out.includes('page') === false
+        );
+        await run('cd ..');
+
+        /** the cards of the whole tree at /, only the direct ones elsewhere */
+        await run('cd /');
+        const rootList = (await run('ls c -all')).out;
+        await run('cd /' + TEST_TITLE);
+        const nestedList = (await run('ls c -all')).out;
+        check(
+          'ls at /: the cards of the whole tree; in a nested directory only its own cards',
+          sIds.every((id) => idsOf(rootList).includes(id)) && sIds.every((id) => !idsOf(nestedList).includes(id)),
+          `${idsOf(rootList).length} at /, ${idsOf(nestedList).length} here`
+        );
+        await run('cd /' + TEST_TITLE);
+        await run('rmdir SortDir');
 
         /**
          * rm removes one card by id. Along the way: a double quote is plain text in a side
@@ -565,14 +676,15 @@ export class DebugService {
         await run('cd French');
         const french1 = (await run('ls')).out;
         const french2 = (await run('ls 2')).out;
+        const french3 = (await run('ls 3')).out;
+        const leChat = /le chat\s+\/lə ʃa\/\s+cat/;
         check(
-          'seed: French has 26 cards, 2 pages of ls',
-          french1.includes('page 1 of 2') &&
-            count(french1, 'CARD') === 20 &&
-            count(french2, 'CARD') === 6 &&
-            Number(/le chat\s+\/lə ʃa\/\s+cat/.test(french1)) +
-              Number(/le chat\s+\/lə ʃa\/\s+cat/.test(french2)) ===
-              1
+          'seed: French has 26 cards, 3 pages of ls (10, 10 and 6)',
+          french1.includes('page 1 of 3') &&
+            count(french1, 'CARD') === 10 &&
+            count(french2, 'CARD') === 10 &&
+            count(french3, 'CARD') === 6 &&
+            Number(leChat.test(french1)) + Number(leChat.test(french2)) + Number(leChat.test(french3)) === 1
         );
         await run(`cd /${TEST_TITLE}`);
         const secondSeed = await run('seed');
@@ -2079,8 +2191,10 @@ export class DebugService {
           'ask r max: a card with fewer audits stays first until the counts are equal, then the next one by id',
           secondM2.includes('m2a') &&
             (await audGet(maxCards[1])).spec.review === 2 &&
-            second.includes('m1') &&
-            !second.includes('m2'),
+            /** equal counts (2 and 2): the smaller id goes first, and ids are random */
+            second.includes(maxCards[0].id < maxCards[1].id ? 'm1' : 'm2') &&
+            !second.includes(maxCards[0].id < maxCards[1].id ? 'm2' : 'm1') &&
+            !second.includes('m3'),
           secondM2 + second
         );
         const maxThree = (await shell.capture('ask r max 3 AudMax', ['/exit'])).out;

@@ -106,6 +106,11 @@ export class GetService {
     return await db.card.where({ owner }).count();
   }
 
+  /** every card that lies directly in a directory, in the order of the database */
+  async cardsOfOwner(owner: string) {
+    return await db.card.where({ owner }).toArray();
+  }
+
   async cardsByOwner(owner: string, limit: number, offset: number) {
     return await db.card
       .where({

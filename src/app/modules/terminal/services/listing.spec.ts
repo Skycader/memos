@@ -24,17 +24,69 @@ describe('listing', () => {
   });
 
   describe('lsOptions', () => {
-    it('reads kinds, the page and full in any order', () => {
-      expect(lsOptions([])).toEqual({ dirs: true, cards: true, full: false, page: 1 });
-      expect(lsOptions(['c', 'f', '2'])).toEqual({ dirs: false, cards: true, full: true, page: 2 });
-      expect(lsOptions(['3', '-full', '-d'])).toEqual({ dirs: true, cards: false, full: true, page: 3 });
+    const base = { dirs: true, cards: true, full: false, all: false, sort: undefined, page: 1, size: 10, whole: false };
+
+    it('reads kinds, the page and full in any order; 10 cards a page by default', () => {
+      expect(lsOptions([])).toEqual(base);
+      expect(lsOptions(['c', 'f', '2'])).toEqual({ ...base, dirs: false, full: true, page: 2 });
+      expect(lsOptions(['3', '-full', '-d'])).toEqual({ ...base, cards: false, full: true, page: 3 });
       expect(lsOptions(['FULL']).full).toBeTrue();
     });
 
-    it('refuses what is none of these', () => {
+    it('-s takes a criterion with its direction, in any place', () => {
+      expect(lsOptions(['-s', 'rotten']).sort).toEqual({ key: 'rotten', desc: true });
+      expect(lsOptions(['-s', 'i:asc']).sort).toEqual({ key: 'interval', desc: false });
+      expect(lsOptions(['-s', 'last-repeat']).sort?.key).toBe('last-repeat');
+      expect(lsOptions(['-s', 'repeat-in']).sort).toEqual({ key: 'repeat-in', desc: false });
+      expect(lsOptions(['-s', 'queue']).sort?.key).toBe('queue');
+      expect(lsOptions(['c', '2', '-s', 'r', 'full'])).toEqual({
+        ...base,
+        dirs: false,
+        full: true,
+        page: 2,
+        sort: { key: 'rotten', desc: true },
+      });
+    });
+
+    it('page:size sets both; the size is 10 when it is not said', () => {
+      expect(lsOptions(['2:100'])).toEqual({ ...base, page: 2, size: 100 });
+      expect(lsOptions(['1:5'])).toEqual({ ...base, size: 5 });
+      expect(lsOptions(['3']).size).toBe(10);
+    });
+
+    it('-all takes the limit off and sorts as the queue, unless -s says another order', () => {
+      expect(lsOptions(['-all'])).toEqual({ ...base, all: true, whole: true, sort: { key: 'queue', desc: true } });
+      expect(lsOptions(['-all', '-s', 'i']).sort).toEqual({ key: 'interval', desc: true });
+      expect(lsOptions(['-all', '-s', 'i']).whole).toBeTrue();
+      /** with a page it is the piece of the queue: `-all 2` skips 10, `-all 2:100` skips 100 */
+      expect(lsOptions(['-all', '2'])).toEqual({
+        ...base,
+        all: true,
+        page: 2,
+        sort: { key: 'queue', desc: true },
+      });
+      expect(lsOptions(['-all', '2:100'])).toEqual({
+        ...base,
+        all: true,
+        page: 2,
+        size: 100,
+        sort: { key: 'queue', desc: true },
+      });
+      expect(lsOptions(['-ALL']).all).toBeTrue();
+    });
+
+    it('refuses what is none of these: a bare -s, a bad criterion, a bad page or size, two of a kind', () => {
       expect(() => lsOptions(['x'])).toThrowError(/Usage: ls/);
       expect(() => lsOptions(['1', '2'])).toThrowError(/Usage: ls/);
+      expect(() => lsOptions(['-s'])).toThrowError(/Usage: ls/);
+      expect(() => lsOptions(['c', '-s'])).toThrowError(/Usage: ls/);
+      expect(() => lsOptions(['-s', 'r', '-s', 'i'])).toThrowError(/Usage: ls/);
+      expect(() => lsOptions(['-s', 'nope'])).toThrowError(/Sort by rotten/);
+      expect(() => lsOptions(['-s', 'r:up'])).toThrowError(/Sort by rotten/);
       expect(() => lsOptions(['0'])).toThrowError(/counted from 1/);
+      expect(() => lsOptions(['0:5'])).toThrowError(/counted from 1/);
+      expect(() => lsOptions(['1:0'])).toThrowError(/1 card or more/);
+      expect(() => lsOptions(['1:2:3'])).toThrowError(/Usage: ls/);
     });
   });
 

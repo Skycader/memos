@@ -138,7 +138,7 @@ la maison
 
 ### Listing (`ls`)
 
-`ls [d|c] [full] [page]` prints **tables** (`terminal/services/table.ts`, `listing.ts`): a block `* Directories` and a block
+`ls [d|c|dc] [full|-f] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]` prints **tables** (`terminal/services/table.ts`, `listing.ts`): a block `* Directories` and a block
 `* Cards`, a table is left out when it has nothing in it. Columns are aligned by the width a monospace font gives them
 (an emoji takes two cells), a long cell is cut with `…`; there are no vertical bars, the box characters of a font leave gaps.
 
@@ -160,7 +160,29 @@ aB3x  Un chat   A cat        due
   (`due`, or `in dd:hh:mm`). `prio` appears when a card on the page has a priority.
 - **`ls full`** (or `ls f`, `-f`) adds what a card carries besides its sides: `rest` (the planned wait), `prio`, `max`,
   `coef`, `laps`, `fails`, `rew` (early repeats of `ask r`), `best` (the longest rest it ever had), `tags`, `tip`; `-` is a field that is not set.
-  It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter and `full`.
+  It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter, `full`, `-all`, `-s` and the size.
+- **The directories are always all of them**, with no limit. **The cards are cut**: a page is 10 cards by default; `ls 2`
+  is cards 11 to 20, `ls 2:100` skips 100 and shows 100 (`page:size`). A page that does not exist is an error.
+- **Scope.** In the root `/` the cards of the **whole tree** are listed (the table has the cards of every directory);
+  in any other directory only the cards that lie directly in it. The directories in the table are the direct children
+  either way. The columns of the table do not change.
+- **`-s <criterion[:asc|:desc]>`** sorts the cards **before** they are cut, so a page is a piece of the sorted list.
+  A bare `-s` is an error. Equal cards go by id.
+
+  | Criterion | Short | Order by | Default |
+  | --- | --- | --- | --- |
+  | `rotten` | `r` | how much of its own rest a card has spent late: `max(0, now - next) / max(next - prev, 5 min)`; 0 while not due | biggest first |
+  | `interval` | `i` | the planned rest, `next - prev` | biggest first |
+  | `last-repeat` | `last` | the time since the last repeat, `now - prev` | biggest first |
+  | `repeat-in` | `in` | the time to the next repeat, `next - now` (negative: already late) | smallest first |
+  | `queue` | `q` | the order of `ask` (priority, need, id) for the cards that are due, then the others by `next` | fixed |
+
+  `:asc` and `:desc` set the direction of the first four (`ls -s i:asc` is the shortest rest first); the order of the queue
+  has none. `rotten` is **not** the need of `ask`: it is not divided by `coef` (6 h late with a rest of 24 h is 25%, 10 h late
+  with a rest of 100 h is 10%), so it is a measure of decay, not of the order of study. Code: `repeat/rotten.ts`,
+  `terminal/services/ls-sort.ts`.
+- **`-all`** takes the limit of cards off and sorts as `queue`, unless `-s` says another order (`ls -all -s r`).
+  With a page it is the piece after it: `ls -all 2` skips 10, `ls -all 2:100` skips 100 and shows 100.
 - `find [-f] <text>` prints the found cards the same way, one table per directory under its path; `-f` is the full table.
 
 ### The queue (`queue`, alias `que`)
