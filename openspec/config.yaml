@@ -36,6 +36,13 @@ context: |
   -s queue unless an explicit -s is given. `page[:size]` skips (page-1)*size with size default 10.
   Directories are always shown in full with no cap. Cards are gathered recursively only at `/`,
   otherwise direct only. Sort before slicing; do not change table columns.
+  `spec.born` is the birth of a card: unix ms, set once by CoreService.touch (the same `now` as
+  prev/next), READ ONLY (no `edit` word, `null`, `ask`, applyMeta, tally or markLeech changes or
+  drops it). It travels inside the spec JSON of the CSV (version stays 4, no Dexie migration); import
+  never invents it for old records, a skipped duplicate keeps its own. Not shown in `ls -f`/`find -f`.
+  Documentation trigger: after any change of behaviour, commands, fields, formats, flags or limits,
+  follow the checklist in .claude/CLAUDE.md (docs/MEMOS.md first; a data field or CSV change also
+  needs docs/exchange.md and this file).
 
 # Per-artifact rules (optional)
 # Add custom rules for specific artifacts.

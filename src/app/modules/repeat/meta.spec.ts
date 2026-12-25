@@ -3,6 +3,7 @@ import {
   applyMeta,
   applyTags,
   COEF_MAX,
+  markLeech,
   normalizeTag,
   parseCoef,
   parseMaxInterval,
@@ -206,6 +207,41 @@ describe('meta', () => {
       const before = spec();
       tally(before, 'right', HOUR);
       expect(before).toEqual({ status: [[], []] });
+    });
+  });
+
+  describe('born (read only)', () => {
+    const BORN = NOW - 40 * DAY;
+
+    it('tally keeps born on right, fail and audit', () => {
+      const before = spec({ born: BORN, review: 2 });
+      for (const result of ['right', 'fail', 'audit'] as const)
+        expect(tally(before, result, HOUR).born).toBe(BORN);
+    });
+
+    it('a leech keeps born when it is put aside', () => {
+      const leech = tally(spec({ born: BORN, fails: 7 }), 'fail');
+      expect(leech.suspended).toBeTrue();
+      expect(leech.born).toBe(BORN);
+      expect(markLeech(spec({ born: BORN, fails: 9 })).born).toBe(BORN);
+    });
+
+    it('applyMeta keeps born whatever is edited or taken away', () => {
+      const before = spec({ born: BORN, coef: 3, tip: 'x', tags: ['a'], maxInterval: HOUR });
+      const edited = applyMeta(before, {
+        coef: null,
+        tip: null,
+        maxInterval: null,
+        tags: { set: [] },
+        suspended: true,
+      });
+      expect(edited.born).toBe(BORN);
+      expect(applyMeta(before, { coef: 1.5 }).born).toBe(BORN);
+    });
+
+    it('a spec without born stays without it: it is never invented', () => {
+      for (const after of [tally(spec(), 'right', HOUR), tally(spec(), 'fail'), applyMeta(spec(), { coef: 2 })])
+        expect('born' in after).toBeFalse();
     });
   });
 

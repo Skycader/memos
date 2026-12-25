@@ -1405,8 +1405,10 @@ export class DebugService {
         const ask = (answers: string[]) => shell.capture('ask AskDir', answers);
 
         check(
-          'ask: an empty directory says there are no cards; a card keeps only prev and next, no birth time',
-          noCards.out.includes('There are no cards here') && !('born' in askCard.spec),
+          'ask: an empty directory says there are no cards; the new card has its birth (born), read only',
+          noCards.out.includes('There are no cards here') &&
+            typeof askCard.spec.born === 'number' &&
+            askCard.spec.born === askCard.prev,
           noCards.out
         );
         const beforeWrong = await cardNow();
@@ -2811,6 +2813,58 @@ export class DebugService {
           (await db.review.where('card').anyOf(xIdsNew).count()) === 5 &&
           (await xStats(xIdsNew)) === statsBefore,
         JSON.stringify(xAgain)
+      );
+
+      /**
+       * BORN: the birth of a card (spec.born, unix ms) is set by touch and travels in spec.
+       * The cards of the round trip above were made by touch, so they must have it, equal to before
+       */
+      const bornBefore = xCards.map((card) => card.spec.born);
+      const bornNew = await db.card.bulkGet(xIdsNew as any);
+      const bornAfter = bornNew.map((card) => card?.spec.born);
+      check(
+        'born: a new card gets spec.born, unix ms of its creation, equal to its prev and next',
+        xCards.every(
+          (card) =>
+            typeof card.spec.born === 'number' &&
+            Number.isInteger(card.spec.born) &&
+            card.spec.born === card.prev &&
+            card.spec.born === card.next &&
+            Math.abs(card.spec.born - xNow) < 60_000
+        ),
+        JSON.stringify(bornBefore)
+      );
+      check(
+        'born: export then import keeps born as it was',
+        bornBefore.length === 2 &&
+          [...bornBefore].sort().join() === [...bornAfter].sort().join() &&
+          xRows.filter((row) => row[0] === 'card' && /"born":\d+/.test(row[6])).length === 2,
+        `${bornBefore} / ${bornAfter}`
+      );
+      check(
+        'born: a second import of the same file does not touch the card that is there',
+        (await db.card.bulkGet(xIdsNew as any)).map((card) => card?.spec.born).join() === bornAfter.join(),
+        `${bornAfter}`
+      );
+      check(
+        'born: a card imported from a file without born stays without it, it is not invented',
+        xBack.cardsAdded === 2 &&
+          (await (async () => {
+            const bareRow = ['card', 'c1', 'd1', '1', '2', '', '{"status":[[],[]]}', 'bq', 'ba'];
+            const bareFile = toCsv([
+              ['memos', '4', 'old', '2020-01-01T00:00:00.000Z'],
+              ['dir', 'd1', '__test__/BornDir', '', '', 'Q', 'A'],
+              bareRow,
+            ]);
+            await this.exchange.importCsv(bareFile);
+            const bareDir = (await db.directory.toArray()).find((dir) => dir.title === 'BornDir');
+            const bare = bareDir ? await db.card.where('owner').equals(bareDir.id).toArray() : [];
+            const kept = bare.length === 1 && bare[0].spec.born === undefined && !('born' in bare[0].spec);
+            /** the scratch directory goes at once, so the exports below see only their own cards */
+            if (bareDir) await this.core.removeDir(bareDir.id);
+            return kept;
+          })()),
+        'a card without born must stay without it'
       );
 
       /** --no-log: the deck only, the counters of the cards (in spec) stay */

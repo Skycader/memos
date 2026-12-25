@@ -49,6 +49,9 @@ review,c1,1766583600456,wrong,0,1
   milliseconds (`0` for `wrong`, `fail`, `postpone`), `tip` is `1` or `0`. There is no mode: there is one way to repeat.
   Lines are sorted by `at`, equal times by the order they were written in. No lines, no `reviews` row.
 - `spec` carries the place of the card in the cycle of sides (`round`, see [terminal.md](terminal.md)).
+- `spec.born` is the **birth of the card**: Unix time in milliseconds, set once by `touch` and read only (no
+  command changes it). It travels in the `spec` JSON, so no column and no new version were needed. A file
+  or a card without it is fine: import never invents a `born`, and a skipped duplicate keeps its own.
 - **Older files:** version 1 (no `priority` cells) and version 2 (no keys, no history) are still read,
   without history; version 3 is read too, its seventh `review` cell (`mode`) is ignored. Only version 4 is written. A file of a newer version is refused.
 

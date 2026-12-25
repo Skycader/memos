@@ -32,8 +32,9 @@ moment it may be repeated). Everything else is computed:
 - **need** = `(now - next) / (growth * interval)`, 0 before `next`. With growth 2 and a rest of 2 h the
   expected wait is 4 h: 3 h late is 75%, 4 h is 100%. A new card has no interval, so 5 minutes
   (`MIN_INTERVAL`) stand in for it.
-- **age** = `now - prev`, how long the card has stood without a repeat, shown as `dd:hh:mm`. A card
-  keeps only `prev` and `next`: there is no birth time.
+- **age** = `now - prev`, how long the card has stood without a repeat, shown as `dd:hh:mm`. The
+  schedule uses only `prev` and `next`. A card made by `touch` also has `spec.born`, its birth (unix ms,
+  set once, read only); the schedule does not read it, and old cards may not have it.
 - A right answer: `prev = now`, `next = now + age * 2` (`* 1.5` after `/tip`), where `age` is the
   time the card has stood without a repeat, `now - prev` (the number on the age chip), but not
   less than 5 minutes. A card that stood 16 minutes comes back after 32; one that stood 12 h,

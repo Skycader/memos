@@ -51,4 +51,11 @@ export interface CardSPEC {
    * right answer of the official `ask`. Not set: 0
    */
   review?: number;
+  /**
+   * The birth of the card: when it was created, unix ms (as Date.now(), like prev and next).
+   * READ ONLY: set once by CoreService.touch and never changed by `edit`, `null`, `ask`, applyMeta,
+   * tally or markLeech. Cards made before this field existed, and imported ones without it, have
+   * none: it is never invented. It travels inside spec, so export and import carry it
+   */
+  born?: number;
 }

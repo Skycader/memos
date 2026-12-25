@@ -29,7 +29,9 @@ Two Dexie tables (`database/services/db.ts`):
 
 - `directory`: `id, owner, icon, title, fields[]`. The root is the owner id `/`
   and is not stored.
-- `card`: `id, owner, contents[], next, prev, spec`. `owner` is a directory id.
+- `card`: `id, owner, contents[], next, prev, spec`. `owner` is a directory id. `spec` is not indexed;
+  its optional fields (`coef`, `laps`, `round`, `review`, `born`...) need no schema version. `spec.born`
+  (unix ms of the creation) is set by `CoreService.touch` only and is read only.
 
 Rules that the code keeps (and `test` checks):
 
