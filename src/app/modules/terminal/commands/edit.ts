@@ -1,3 +1,4 @@
+import { isIcon } from '../../core/models/title';
 import { formatSpan, formatTime } from '../../repeat/schedule';
 import { parseCardEdits, parseDirectoryEdits } from '../services/edits';
 import { sidesWarning } from '../services/move';
@@ -8,27 +9,30 @@ import { anyNames, cardNames, dirNames, pathNames, startingWith } from './target
 export const mkdir: TerminalCommand = {
   name: 'mkdir',
   group: 'edit',
-  usage: 'mkdir <title> [sides...]',
-  description: 'create a directory',
+  usage: 'mkdir [icon] <title> [sides...]',
+  description: 'create a directory, with an emoji icon if you give one',
   why:
     'A directory is a deck: it holds cards and other directories. The sides you name here ' +
     'are the sides every card in it has, for example Original and Translation. A directory ' +
-    'that only holds other directories needs no sides.',
+    'that only holds other directories needs no sides. An emoji before the title is its icon.',
   examples: [
-    'mkdir French Original Translation  # two sides',
-    'mkdir `My French` Original Translation  # backticks for a title with spaces',
-    'mkdir Words Original Transcription Translation  # three sides',
+    'mkdir 🇩🇪 German Original Translation  # the icon 🇩🇪, the title German, two sides',
+    'mkdir German Original Translation  # no icon (the first word is not an emoji), two sides',
+    'mkdir German  # no icon and no sides',
+    'mkdir 🌎 `My French` Original Translation  # backticks for a title with spaces',
     'mkdir Languages  # no sides: a place for other directories',
   ],
   notes: [
     'The directory is created in the current one (see pwd); use cd to choose where',
-    'A title must be unique within its directory and can not contain /',
-    'It has no icon; give one with edit <title> icon:🌎',
+    'The first word is the icon only when it is exactly one emoji (a flag, a picture); otherwise it is the title and the directory has no icon (give one later with edit <title> icon:🌎)',
+    'That is why a title can not be one character and can not hold an emoji or special characters: only letters, digits, spaces (in backticks), - and _ are allowed, and no / . or ..',
+    'A title must be unique within its directory',
   ],
   async run(args, ctx) {
-    const [title, ...sides] = args;
-    if (!title) throw new Error('Usage: mkdir <title> [sides...]');
-    await ctx.core.mkdir(ctx.terminal.getCDI(), '', title, sides);
+    const icon = args[0] !== undefined && isIcon(args[0]) ? args[0] : '';
+    const [title, ...sides] = icon ? args.slice(1) : args;
+    if (!title) throw new Error('Usage: mkdir [icon] <title> [sides...]  (mkdir 🇩🇪 German Original Translation)');
+    await ctx.core.mkdir(ctx.terminal.getCDI(), icon, title, sides);
   },
 };
 

@@ -236,8 +236,8 @@ of every table says so. Days are local days. `-d` without `-c`, a date that does
 unknown flag, two paths and `-d` twice are errors. The plain `stats` ends with a line that tells `stats -c` exists.
 
 **`ls` and the icon.** The table of directories has the columns `id icon name sides` (`prio` when one has a priority). The
-icon is a column of its own and is always there: `-` when the directory has none (`mkdir` makes it without an icon;
-`edit <title> icon:🌎` gives one), so an empty icon is never a silent gap in front of the title.
+icon is a column of its own and is always there: `-` when the directory has none (`mkdir German` makes it without an icon, `mkdir 🇩🇪 German` with one;
+`edit <title> icon:🌎` changes it), so an empty icon is never a silent gap in front of the title.
 
 
 

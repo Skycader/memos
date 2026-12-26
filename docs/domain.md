@@ -17,7 +17,7 @@ for example `original`, `transcription`, `translation`.
 "Side" and "field" mean the same thing.
 
 The names are defined by the directory (**implemented**: `Directory.fields`, set with
-`mkdir <title> [sides...]`), the values are stored in the card
+`mkdir [icon] <title> [sides...]`), the values are stored in the card
 (**implemented**: `Card.contents`, positional, one value per field).
 `Card.spec.status` keeps one list per side for the repetition state (**implemented** as
 storage, the scheduler that uses it is **planned**).

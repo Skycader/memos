@@ -243,8 +243,8 @@ export class DebugService {
        *   └─ b
        */
       root = String(await this.core.mkdir('/', '🧪', TEST_TITLE, ['Front', 'Back']));
-      a = String(await this.core.mkdir(root, '📁', 'a', ['Q', 'A']));
-      b = String(await this.core.mkdir(root, '📁', 'b', ['Q', 'A']));
+      a = String(await this.core.mkdir(root, '📁', 'aa', ['Q', 'A']));
+      b = String(await this.core.mkdir(root, '📁', 'bb', ['Q', 'A']));
       deep = String(await this.core.mkdir(a, '📁', 'deep', ['Q', 'A']));
       const dirIds = [root, a, b, deep];
 
@@ -254,7 +254,7 @@ export class DebugService {
       const rootChildren = (await this.core.lsdir(root, 0)).map((d) => d.title).sort();
       check(
         'mkdir: nested dirs are listed in their owner',
-        rootChildren.join() === 'a,b',
+        rootChildren.join() === 'aa,bb',
         `got [${rootChildren}]`
       );
 
@@ -1313,6 +1313,68 @@ export class DebugService {
           'rmdir: a title with spaces in backticks',
           (await run('rmdir `Rm Space`')).err === '' && (await dirIn(qoDir, 'Rm Space')) === ''
         );
+
+        /** mkdir [icon] <title> [sides...]: the first word is the icon only when it is exactly one emoji */
+        const mkIcon = await run('mkdir 🇩🇪 MkGerman Original Translation');
+        const mkNone = await run('mkdir MkSpanish Original Translation');
+        const mkBare = await run('mkdir MkBare');
+        const mkRow = async (title: string) =>
+          (await db.directory.toArray()).find((dir) => dir.title === title && dir.owner === qoDir);
+        const mkDe = await mkRow('MkGerman');
+        const mkEs = await mkRow('MkSpanish');
+        const mkBr = await mkRow('MkBare');
+        check(
+          'mkdir 🇩🇪 German Original Translation: the emoji is the icon, the title and the sides follow',
+          mkIcon.err === '' &&
+            mkDe?.icon === '🇩🇪' &&
+            mkDe.fields.join('|') === 'Original|Translation' &&
+            (await run('ls d')).out.split('\n').some((line) => /🇩🇪\s+MkGerman\s+Original, Translation/.test(line)),
+          mkIcon.err + JSON.stringify(mkDe)
+        );
+        check(
+          'mkdir German Original Translation: no icon; mkdir German: no icon and no sides',
+          mkNone.err === '' &&
+            mkEs?.icon === '' &&
+            mkEs.fields.join('|') === 'Original|Translation' &&
+            mkBare.err === '' &&
+            mkBr?.icon === '' &&
+            mkBr.fields.length === 0,
+          JSON.stringify([mkEs, mkBr])
+        );
+        const mkBad = [
+          await run('mkdir X Original'),
+          await run('mkdir 🌎'),
+          await run('mkdir 🌎 Y Original'),
+          await run('mkdir Hello! Q A'),
+          await run('mkdir a/b Q A'),
+          await run('mkdir 🌎🌎 Zz Q A'),
+          await run('mkdir MkBare Q A'),
+          await run('mkdir'),
+        ];
+        check(
+          'mkdir: a one-character title, a bare icon, special characters, / and a clash are errors that say why',
+          mkBad[0].err.includes('2 characters') &&
+            mkBad[1].err.includes('Usage: mkdir') &&
+            mkBad[2].err.includes('2 characters') &&
+            mkBad[3].err.includes('only letters') &&
+            mkBad[4].err.includes('/') &&
+            mkBad[5].err.includes('only letters') &&
+            mkBad[6].err.includes('already exists') &&
+            mkBad[7].err.includes('Usage: mkdir') &&
+            (await mkRow('X')) === undefined &&
+            (await mkRow('Y')) === undefined,
+          mkBad.map((out) => out.err).join(' | ')
+        );
+        check(
+          'mkdir: help names the icon and the rules of a title',
+          (await run('help mkdir')).out.includes('mkdir 🇩🇪 German Original Translation') &&
+            (await run('help mkdir')).out.includes('at least 2') === false &&
+            (await run('help mkdir')).out.includes('one character'),
+          (await run('help mkdir')).out
+        );
+        await run('rmdir MkGerman');
+        await run('rmdir MkSpanish');
+        await run('rmdir MkBare');
 
         /** ls shows the icon of a directory in a column of its own; a directory without one shows - */
         await run('mkdir IcoPlain Q A');
@@ -2790,7 +2852,7 @@ export class DebugService {
 
       const root5 = String(await this.core.mkdir('/', '🧪', TEST_TITLE, ['Front', 'Back']));
       const verbs = String(
-        await this.core.mkdir(root5, '📁', 'Verbs, "irregular"', ['Q', 'A', 'Tip'])
+        await this.core.mkdir(root5, '📁', 'Verbs irregular', ['Q', 'A', 'Tip'])
       );
       const verbsDeep = String(await this.core.mkdir(verbs, '📂', 'deep', ['Q', 'A']));
       await this.core.touch(['Un chat, "le" chat', 'A cat\nwith a line break'], root5);

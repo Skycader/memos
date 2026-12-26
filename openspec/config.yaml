@@ -53,6 +53,9 @@ context: |
   day as bars by the hour; the plain stats prints a hint about it. Tab: complete(partial, ctx, before) gets the
   words typed before the last one; commands/targets.ts has the helpers (cards where a card is taken,
   directories where a directory is, both only for edit, null and the first word of mv).
+  `mkdir [icon] <title> [sides...]`: the first word is the icon only when it is exactly one emoji (core/models/title.ts,
+  isIcon); a title has 2+ characters, only letters, digits, single spaces, - and _ (no /, ., .., emoji, special
+  characters), checked by mkdir and by edit name:. Old directories and imports are not checked.
   Documentation trigger: after any change of behaviour, commands, fields, formats, flags or limits,
   follow the checklist in .claude/CLAUDE.md (docs/MEMOS.md first; a data field or CSV change also
   needs docs/exchange.md and this file).

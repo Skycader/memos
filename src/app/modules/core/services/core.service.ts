@@ -5,6 +5,7 @@ import { Card, Directory, Review, ReviewKind } from '../../database/services/db'
 import { Removed } from '../../database/services/remove.service';
 import { applyPlanToCard, DirChange, DirPlan, planDirectoryEdit } from '../models/directory-edit';
 import { CardSPEC } from '../models/spec.model';
+import { titleProblem } from '../models/title';
 import { applyMeta, MetaEdit, Result, tally } from '../../repeat/meta';
 import { directoryPriorities } from '../../repeat/queue';
 
@@ -68,8 +69,8 @@ export class CoreService {
    * @throws Error if it is not
    */
   private async checkTitle(owner: string, title: string) {
-    if (title === '' || title === '.' || title === '..' || title.includes('/'))
-      throw new Error(`Title "${title}" is not allowed: it can not be empty, . or .. or contain /`);
+    const problem = titleProblem(title);
+    if (problem !== undefined) throw new Error(`Title "${title}" is not allowed: ${problem}`);
     if ((await this.db.get.dirByOwnerAndTitle(owner, title)) !== undefined)
       throw new Error(`Directory "${title}" already exists here`);
   }
