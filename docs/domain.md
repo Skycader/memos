@@ -5,7 +5,8 @@ What Memos is about, in the author's own terms. Status of each part is marked:
 
 ## Two entities
 
-- **Directory**: a folder. Holds cards and other directories.
+- **Directory**: a folder. Holds cards and other directories. It has its own birth, `born` (unix ms, set
+  once by `mkdir`, read only; old directories may not have it), like a card has `spec.born`.
 - **Card**: an object with fields. Lives in a directory, never in the root.
 
 ## Fields and sides

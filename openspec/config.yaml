@@ -38,8 +38,15 @@ context: |
   otherwise direct only. Sort before slicing; do not change table columns.
   `spec.born` is the birth of a card: unix ms, set once by CoreService.touch (the same `now` as
   prev/next), READ ONLY (no `edit` word, `null`, `ask`, applyMeta, tally or markLeech changes or
-  drops it). It travels inside the spec JSON of the CSV (version stays 4, no Dexie migration); import
+  drops it). It travels inside the spec JSON of the CSV (no extra cell and no Dexie migration for it; the CSV version 5 is for Directory.born, see below); import
   never invents it for old records, a skipped duplicate keeps its own. Not shown in `ls -f`/`find -f`.
+  `Directory.born` is the same for a directory: unix ms, set once by CoreService.mkdir, READ ONLY (edit,
+  mv, rename, icon, priority and sides never change it), optional (old directories have none), not
+  indexed (no Dexie version). It is a top-level field, so the CSV got a `born` cell in the `dir` row
+  after the priority: version 5 is written, 1 to 5 are read (older files: no born, never invented);
+  merging into an existing directory keeps its born. Not shown in ls/find, not in `edit`.
+  `rm -rf <title or id>` (also -fr, -r) is exactly `rmdir` (one shared function in commands/edit.ts);
+  plain `rm <id>` removes a card only, and a flag never removes a card.
   Documentation trigger: after any change of behaviour, commands, fields, formats, flags or limits,
   follow the checklist in .claude/CLAUDE.md (docs/MEMOS.md first; a data field or CSV change also
   needs docs/exchange.md and this file).

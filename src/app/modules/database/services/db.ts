@@ -13,6 +13,13 @@ export interface Directory {
    * "as the directory above", and 0 at the top (see repeat/queue.ts, effectivePriority)
    */
   priority?: number;
+  /**
+   * The birth of the directory: when it was created, unix ms (as Date.now(), like spec.born of a card).
+   * READ ONLY: set once by CoreService.mkdir and never changed by edit, mv or any other command.
+   * Directories made before this field existed, and imported ones without it, have none: it is never
+   * invented. It is not indexed (no schema version) and it travels in the CSV (version 5)
+   */
+  born?: number;
 }
 
 export interface Card {

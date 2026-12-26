@@ -45,16 +45,17 @@ export class ExchangeService {
    * The layout is described in docs/exchange.md
    *
    * Layer 1, the deck:
-   *   memos,4,<database>,<time>                                                       format row
-   *   dir,<key>,<path>,<icon>,<priority>,<field>,...                                  a directory
+   *   memos,5,<database>,<time>                                                       format row
+   *   dir,<key>,<path>,<icon>,<priority>,<born>,<field>,...                           a directory
    *   card,<key>,<dir key>,<next>,<prev>,<priority>,<spec as JSON>,<side>,...         a card, with its progress
    * Layer 2, the history (only when there are lines and `export` is not `--no-log`):
    *   reviews
    *   review,<card key>,<at>,<kind>,<rest>,<tip>                                      a line of the review log
    *
    * <key> is local to the file (d1, c1, ...), never an id of the database.
-   * <priority> is empty when it is not set (inherited). Files of version 1 and 2 are read too
-   * (no keys, no history), and version 3 (its review rows have a seventh cell, `mode`, that is ignored).
+   * <priority> is empty when it is not set (inherited). <born> is the birth of the directory, unix ms,
+   * empty when it has none. Files of version 1 and 2 are read too (no keys, no history), version 3
+   * (its review rows have a seventh cell, `mode`, that is ignored) and version 4 (no `born` cell).
    *
    * <path> is the directory with / between names (French/Verbs). A title can not contain /,
    * so a path is never ambiguous.
@@ -100,7 +101,7 @@ export class ExchangeService {
           seen.add(dir.id);
           const path = parentPath ? `${parentPath}/${dir.title}` : dir.title;
           const dirKey = fileKey('dir', ++dirCount);
-          rows.push(['dir', dirKey, path, dir.icon, show(dir.priority), ...dir.fields]);
+          rows.push(['dir', dirKey, path, dir.icon, show(dir.priority), show(dir.born), ...dir.fields]);
           for (const card of cardsIn.get(dir.id) ?? []) {
             const cardKey = fileKey('card', ++cardCount);
             keyOf.set(card.id, cardKey);
@@ -184,7 +185,8 @@ export class ExchangeService {
           path: string,
           icon: string,
           fields: string[],
-          priority?: number
+          priority?: number,
+          born?: number
         ): Promise<string> => {
           const cut = path.lastIndexOf('/');
           const parent = cut === -1 ? '' : path.slice(0, cut);
@@ -198,6 +200,7 @@ export class ExchangeService {
             title: path.slice(cut + 1),
             fields,
             ...(priority === undefined ? {} : { priority }),
+            ...(born === undefined ? {} : { born }),
           });
           known.set(path, id);
           report.dirsCreated++;
@@ -213,9 +216,10 @@ export class ExchangeService {
         for (const [index, row] of file.deck.entries()) {
           const rowKey = file.keys[index];
           if (row[0] === 'dir') {
-            const [, path, icon, priority, ...fields] = row;
+            const [, path, icon, priority, born, ...fields] = row;
+            /** a directory that is there is merged into and left as it is, its born too */
             if ((await find(path)) !== undefined) report.dirsMerged++;
-            else await create(path, icon, fields, this.priority(priority));
+            else await create(path, icon, fields, this.priority(priority), this.born(born));
             continue;
           }
 
@@ -319,6 +323,12 @@ export class ExchangeService {
     if (dryRun) lines.push('Dry run: nothing was written');
     for (const warning of report.warnings) lines.push(`⚠ ${warning}`);
     return lines.join('\n');
+  }
+
+  /** a born cell: a whole number of milliseconds; empty or anything else is "none", never invented */
+  private born(value: string | undefined): number | undefined {
+    if (value === undefined || !/^\d+$/.test(value) || !Number.isSafeInteger(Number(value))) return undefined;
+    return Number(value);
   }
 
   /** a priority cell: empty is "not set" (also for what is not a whole number) */

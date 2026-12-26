@@ -27,8 +27,9 @@ a Node CLI could be another without touching the core.
 
 Two Dexie tables (`database/services/db.ts`):
 
-- `directory`: `id, owner, icon, title, fields[]`. The root is the owner id `/`
-  and is not stored.
+- `directory`: `id, owner, icon, title, fields[]` (and the optional `priority` and `born`). The root is the owner id `/`
+  and is not stored. `born` (unix ms of the creation) is set by `CoreService.mkdir` only and is read only; it is
+  not indexed, so it needed no Dexie version.
 - `card`: `id, owner, contents[], next, prev, spec`. `owner` is a directory id. `spec` is not indexed;
   its optional fields (`coef`, `laps`, `round`, `review`, `born`...) need no schema version. `spec.born`
   (unix ms of the creation) is set by `CoreService.touch` only and is read only.

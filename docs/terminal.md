@@ -339,7 +339,8 @@ while nothing is focused, the keys go to the input; shortcuts with Ctrl, Cmd or 
 
 Tab completes the command name, or the last word through the command's `complete`. A name typed
 in full wins over longer ones (`rm` + Tab gives `rm `, not a list with `rmdir`), and `rm <Tab>` /
-`rmdir <Tab>` complete the id of a card / the id or title of a directory in the current directory:
+`rmdir <Tab>` complete the id of a card / the id or title of a directory in the current directory
+(`rm -rf <Tab>`, also `-fr` and `-r`, completes directories too: `complete(partial, ctx, before)` gets the words typed before the last one):
 `fo` -> `font `, `font J` -> `font JetBrainsMono`, `cd Su` -> ``cd `Sub Dir` `` (in backticks when the
 name has spaces). When several options fit, the common part is filled in and the options are
 listed under the line. `test` checks all of this.

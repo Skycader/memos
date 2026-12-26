@@ -15,6 +15,8 @@ export class AddService {
     icon: string,
     title: string,
     fields: string[],
+    /** the birth of the directory, unix ms; not given: the directory has none */
+    born?: number,
   ) {
     return await db.directory.add({
       id,
@@ -22,6 +24,7 @@ export class AddService {
       icon,
       title,
       fields,
+      ...(born === undefined ? {} : { born }),
     });
   }
 

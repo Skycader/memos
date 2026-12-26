@@ -16,17 +16,17 @@ in `modules/terminal/commands/data.ts`.
 
 | First cell | Layer | Row | Cells after it |
 | --- | --- | --- | --- |
-| `memos` | 1 | format row, always first | version (`4`), database name, time of export |
-| `dir` | 1 | a directory | `key` (`d1`..), `path`, `icon`, `priority`, then the names of the fields |
+| `memos` | 1 | format row, always first | version (`5`), database name, time of export |
+| `dir` | 1 | a directory | `key` (`d1`..), `path`, `icon`, `priority`, `born`, then the names of the fields |
 | `card` | 1 | a card | `key` (`c1`..), `dirKey`, `next`, `prev`, `priority`, `spec` (JSON), then the sides |
 | `reviews` | 2 | the marker of the history, one cell | nothing; only written when there are lines |
 | `review` | 2 | one line of the review log | `cardKey`, `at`, `kind`, `rest`, `tip` |
 
 ```
-memos,4,memos,2026-12-24T18:10:00.000Z
-dir,d1,French,🇫🇷,30,Original,Translation
+memos,5,memos,2026-12-24T18:10:00.000Z
+dir,d1,French,🇫🇷,30,1766576000000,Original,Translation
 card,c1,d1,1792011723142,1792011723142,,"{""status"":[[],[]]}",Un chat,A cat
-dir,d2,French/Verbs,📁,,Q,A
+dir,d2,French/Verbs,📁,,,Q,A
 reviews
 review,c1,1766576400123,right,7200000,0
 review,c1,1766583600456,wrong,0,1
@@ -50,10 +50,16 @@ review,c1,1766583600456,wrong,0,1
   Lines are sorted by `at`, equal times by the order they were written in. No lines, no `reviews` row.
 - `spec` carries the place of the card in the cycle of sides (`round`, see [terminal.md](terminal.md)).
 - `spec.born` is the **birth of the card**: Unix time in milliseconds, set once by `touch` and read only (no
-  command changes it). It travels in the `spec` JSON, so no column and no new version were needed. A file
+  command changes it). It travels in the `spec` JSON, so it needed no column of its own. A file
   or a card without it is fine: import never invents a `born`, and a skipped duplicate keeps its own.
+- `born` of a directory is its **birth**: Unix time in milliseconds, set once by `mkdir` and read only (no
+  command changes it, not `edit`, not `mv`). It is **empty** when the directory has none. This cell is the
+  reason for version 5. Import never invents it, and a directory that is already there (merged into) keeps
+  its own `born`, icon and priority.
 - **Older files:** version 1 (no `priority` cells) and version 2 (no keys, no history) are still read,
-  without history; version 3 is read too, its seventh `review` cell (`mode`) is ignored. Only version 4 is written. A file of a newer version is refused.
+  without history; version 3 is read too, its seventh `review` cell (`mode`) is ignored; version 4 is read
+  too, its `dir` rows have no `born` cell (the directory has no `born` then). Only version 5 is written.
+  A file of a newer version is refused.
 
 ## `export [--no-log]`
 

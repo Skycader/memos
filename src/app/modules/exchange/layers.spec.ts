@@ -1,6 +1,6 @@
 import { Review } from '../database/services/db';
 import { parseCsv, toCsv } from './csv';
-import { fileKey, readLayers, reviewRows } from './layers';
+import { fileKey, READABLE, readLayers, reviewRows, VERSION } from './layers';
 
 const line = (id: number, card: string, at: number, extra: Partial<Review> = {}): Review => ({
   id,
@@ -13,6 +13,7 @@ const line = (id: number, card: string, at: number, extra: Partial<Review> = {})
 });
 
 const HEAD = ['memos', '4', 'memos', '2026-12-24T00:00:00.000Z'];
+const HEAD5 = ['memos', '5', 'memos', '2026-12-25T00:00:00.000Z'];
 const DECK = [
   ['dir', 'd1', 'French', '🇫🇷', '30', 'Original', 'Translation'],
   ['card', 'c1', 'd1', '1', '2', '', '{"status":[[],[]]}', 'Un chat', 'A cat'],
@@ -53,6 +54,49 @@ describe('layers: writing', () => {
   });
 });
 
+describe('layers: directory born (version 5)', () => {
+  const read5 = (...rows: string[][]) => readLayers(parseCsv(toCsv([HEAD5, ...rows])));
+
+  it('the version written is 5 and 1 to 5 are readable', () => {
+    expect(VERSION).toBe('5');
+    expect(READABLE).toEqual(['1', '2', '3', '4', '5']);
+  });
+
+  it('version 5: a dir row has the born cell after the priority, it stays in its place', () => {
+    const file = read5(['dir', 'd1', 'French', '🇫🇷', '30', '1766576400123', 'Original', 'Translation']);
+    expect(file.deck[0]).toEqual(['dir', 'French', '🇫🇷', '30', '1766576400123', 'Original', 'Translation']);
+  });
+
+  it('version 5: an empty born cell is kept empty, it is not invented', () => {
+    const file = read5(['dir', 'd1', 'French', '', '', '', 'Q', 'A']);
+    expect(file.deck[0]).toEqual(['dir', 'French', '', '', '', 'Q', 'A']);
+  });
+
+  it('versions 1 to 4 get an empty born cell in the one layout', () => {
+    const four = readLayers([HEAD, ['dir', 'd1', 'French', '🇫🇷', '30', 'Original', 'Translation']]);
+    expect(four.deck[0]).toEqual(['dir', 'French', '🇫🇷', '30', '', 'Original', 'Translation']);
+    const three = readLayers([['memos', '3'], ['dir', 'd1', 'A', 'I', '', 'Q']]);
+    expect(three.deck[0]).toEqual(['dir', 'A', 'I', '', '', 'Q']);
+    const two = readLayers([['memos', '2'], ['dir', 'A', 'I', '', 'Q']]);
+    expect(two.deck[0]).toEqual(['dir', 'A', 'I', '', '', 'Q']);
+  });
+
+  it('version 5 refuses a dir row that is too short to have a born cell', () => {
+    expect(() => read5(['dir', 'd1', 'A', 'I', ''])).toThrowError(/needs a key, a path, an icon, a priority and a born/);
+  });
+
+  it('cards and the history are read as before in version 5', () => {
+    const file = read5(
+      ['dir', 'd1', 'French', '', '', '1', 'Q', 'A'],
+      ['card', 'c1', 'd1', '1', '2', '', '{"status":[[],[]]}', 'x', 'y'],
+      ['reviews'],
+      ['review', 'c1', '10', 'right', '0', '0']
+    );
+    expect(file.deck[1]).toEqual(['card', 'French', '1', '2', '', '{"status":[[],[]]}', 'x', 'y']);
+    expect(file.reviews.length).toBe(1);
+  });
+});
+
 describe('layers: reading', () => {
   const read = (...rows: string[][]) => readLayers(parseCsv(toCsv([HEAD, ...rows])));
 
@@ -80,13 +124,13 @@ describe('layers: reading', () => {
       ['dir', 'A', 'I', 'Q'],
       ['card', 'A', '1', '2', '{}', 'x'],
     ]);
-    expect(one.deck[0]).toEqual(['dir', 'A', 'I', '', 'Q']);
+    expect(one.deck[0]).toEqual(['dir', 'A', 'I', '', '', 'Q']);
     expect(one.deck[1]).toEqual(['card', 'A', '1', '2', '', '{}', 'x']);
   });
 
   it('refuses a wrong file, an unknown version, a bad row', () => {
     expect(() => readLayers([['hello']])).toThrowError(/Not a Memos CSV/);
-    expect(() => readLayers([['memos', '5']])).toThrowError(/Unsupported version/);
+    expect(() => readLayers([['memos', '6']])).toThrowError(/Unsupported version/);
     expect(() => read(['dir', 'd1', '../x', 'I', ''])).toThrowError(/bad directory path/);
     expect(() => read(['foo', 'bar'])).toThrowError(/unknown kind of record/);
   });

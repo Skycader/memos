@@ -179,6 +179,7 @@ export class DoctorService {
           icon: '🗄',
           title: LOST_FOUND,
           fields: [],
+          born: Date.now(),
         });
         lostFound = id;
       }

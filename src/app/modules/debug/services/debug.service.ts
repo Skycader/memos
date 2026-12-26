@@ -1314,6 +1314,120 @@ export class DebugService {
           (await run('rmdir `Rm Space`')).err === '' && (await dirIn(qoDir, 'Rm Space')) === ''
         );
 
+        /** rm -rf is rmdir: the same parsing, the same removal, the same message and errors */
+        await run('mkdir RfA Q A');
+        await run('mkdir RfB Q A');
+        await run('mkdir RfC Q A');
+        await run('cd RfA');
+        await run('mkdir RfInner Q A');
+        await run('touch one two');
+        await run('cd ..');
+        const rfA = await dirIn(qoDir, 'RfA');
+        const rfB = await dirIn(qoDir, 'RfB');
+        const rfC = await dirIn(qoDir, 'RfC');
+        const rfCard = (await db.card.where('owner').equals(rfA).first()) as Card;
+        const rfCardId = rfCard.id;
+        /** the same line through rmdir and rm -rf gives the same text; the card is not hit by the flag */
+        const rfWrong = await run(`rm -rf ${rfCardId}`);
+        check(
+          'rm -rf: the id of a card is not a directory, the card stays, the error is the one of rmdir',
+          rfWrong.err === (await run(`rmdir ${rfCardId}`)).err &&
+            rfWrong.err.includes(`There is no directory "${rfCardId}"`) &&
+            (await db.card.get(rfCardId as any)) !== undefined,
+          rfWrong.err
+        );
+        const rfTitle = await run('rm -rf RfA');
+        check(
+          'rm -rf <title>: removes the directory with what is inside, the message of rmdir',
+          rfTitle.err === '' &&
+            rfTitle.out === 'Removed directory RfA with 1 inner directory and 1 card' &&
+            (await db.directory.get(rfA as any)) === undefined &&
+            (await db.card.where('owner').equals(rfA).count()) === 0,
+          rfTitle.out + rfTitle.err
+        );
+        const rfId = await run(`rm -rf ${rfB}`);
+        check(
+          'rm -rf <id>: removes a directory by its id',
+          rfId.err === '' &&
+            rfId.out === `Removed directory ${rfB} with 0 inner directories and 0 cards` &&
+            (await db.directory.get(rfB as any)) === undefined,
+          rfId.out + rfId.err
+        );
+        const rfFlags = [(await run('rm -fr RfC')), await run('rm -r NoSuchRf')];
+        check(
+          'rm -fr removes like -rf, -r is accepted, a missing directory is the message of rmdir',
+          rfFlags[0].err === '' &&
+            (await db.directory.get(rfC as any)) === undefined &&
+            rfFlags[1].err === (await run('rmdir NoSuchRf')).err &&
+            rfFlags[1].err.includes('There is no directory "NoSuchRf"'),
+          rfFlags[0].out + rfFlags[1].err
+        );
+        await run('mkdir RfKeep Q A');
+        await run('cd RfKeep');
+        await run('touch keep card');
+        const rfKeepId = await dirIn(qoDir, 'RfKeep');
+        const rfKeepCard = (await db.card.where('owner').equals(rfKeepId).first()) as Card;
+        await run('cd ..');
+        const rfBad = [
+          await run('rm -rf'),
+          await run('rm -rf RfKeep extra'),
+          await run('rm -x RfKeep'),
+          await run('rm -rfx RfKeep'),
+        ];
+        check(
+          'rm -rf: no argument, two arguments and an unknown flag are errors, nothing is removed',
+          rfBad[0].err.includes('Usage: rm -rf') &&
+            rfBad[1].err.includes('Usage: rm -rf') &&
+            rfBad[2].err.includes('Unknown option') &&
+            rfBad[3].err.includes('Unknown option') &&
+            (await db.directory.get(rfKeepId as any)) !== undefined &&
+            (await db.card.get(rfKeepCard.id as any)) !== undefined,
+          rfBad.map((out) => out.err).join(' | ')
+        );
+        const rfPlain = await run(`rm ${rfKeepCard.id}`);
+        check(
+          'rm <card id> without a flag works as before; a directory id without a flag still points to rmdir and rm -rf',
+          rfPlain.out === `Removed card ${rfKeepCard.id}` &&
+            (await db.card.get(rfKeepCard.id as any)) === undefined &&
+            (await run(`rm ${rfKeepId}`)).err.includes('rm -rf') &&
+            (await db.directory.get(rfKeepId as any)) !== undefined,
+          rfPlain.out + rfPlain.err
+        );
+        /** standing inside the directory that goes: the session steps out, as with rmdir */
+        await run('mkdir RfHere Q A');
+        const rfHereId = await dirIn(qoDir, 'RfHere');
+        await run('cd RfHere');
+        const rfHere = await run(`rm -rf ${rfHereId}`);
+        const rfPwd = (await run('pwd')).out;
+        check(
+          'rm -rf: removing the directory we stand in steps the session out (revalidate), as rmdir does',
+          rfHere.err === '' &&
+            rfHere.out === `Removed directory ${rfHereId} with 0 inner directories and 0 cards` &&
+            (await db.directory.get(rfHereId as any)) === undefined &&
+            !rfPwd.includes('RfHere'),
+          rfHere.out + rfHere.err + rfPwd
+        );
+        /** Tab: rm completes cards, rm -rf completes directories (titles and ids) */
+        await run('mkdir RfTab Q A');
+        const rfTabId = await dirIn(qoDir, 'RfTab');
+        check(
+          'tab: rm -rf completes the title and the id of a directory, rmdir the same, rm a card',
+          (await tab('rm -rf RfT')) === 'rm -rf RfTab' &&
+            (await tab(`rm -rf ${rfTabId.slice(0, 2)}`)) === `rm -rf ${rfTabId}` &&
+            (await tab('rm -fr RfT')) === 'rm -fr RfTab' &&
+            (await tab('rm -r RfT')) === 'rm -r RfTab' &&
+            (await tab('rm -rf RfT extra')) === 'rm -rf RfT extra' &&
+            (await tabOptions('rm -')).length === 3,
+          `${await tab('rm -rf RfT')} / ${await tab('rm -')}`
+        );
+        await run('rm -rf RfTab');
+        check(
+          'rm: help says it removes a directory with -rf, rmdir help names rm -rf',
+          (await run('help rm')).out.includes('rm -rf <title or id>') &&
+            (await run('help rmdir')).out.includes('rm -rf'),
+          (await run('help rm')).out
+        );
+
 
 
 
@@ -2548,7 +2662,7 @@ export class DebugService {
        * its path, a card its path and sides, a review line the card it belongs to
        */
       const canon = (rows: string[][]) => {
-        const file = readLayers([['memos', '4'], ...rows]);
+        const file = readLayers([['memos', '5'], ...rows]);
         const name = new Map<string, string>();
         file.deck.forEach((row, at) => {
           const key = file.keys[at];
@@ -2598,7 +2712,7 @@ export class DebugService {
       );
       check(
         'export: starts with the format row, no BOM',
-        exported.text.startsWith(`memos,4,${db.name},`) && !exported.text.startsWith('﻿')
+        exported.text.startsWith(`memos,5,${db.name},`) && !exported.text.startsWith('﻿')
       );
       check(
         'export: the file is named <database>-<date>.csv',
@@ -2644,7 +2758,7 @@ export class DebugService {
       );
 
       const bad: string[] = [];
-      for (const text of ['hello,world\n', 'memos,5\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
+      for (const text of ['hello,world\n', 'memos,6\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
         try {
           await this.exchange.importCsv(text);
           bad.push(JSON.stringify(text));
@@ -2865,6 +2979,102 @@ export class DebugService {
             return kept;
           })()),
         'a card without born must stay without it'
+      );
+
+      /**
+       * DIRECTORY BORN (version 5 of the file): Directory.born, unix ms, set by mkdir, read only.
+       * The directories of the round trip above were made by mkdir, so they have it
+       */
+      const dbNow = Date.now();
+      const dbDirs = (await db.directory.toArray()).filter((dir) => dir.title === 'LogDir' || dir.title === TEST_TITLE);
+      check(
+        'dir born: a new directory gets born, a whole unix ms close to now',
+        dbDirs.length >= 2 &&
+          dbDirs.every(
+            (dir) => Number.isInteger(dir.born) && Math.abs((dir.born as number) - dbNow) < 120_000
+          ),
+        JSON.stringify(dbDirs.map((dir) => dir.born))
+      );
+      const dbRows = mine(xOut.text).filter((row) => row[0] === 'dir');
+      check(
+        'dir born: the export writes it in the dir row (version 5, the cell after the priority)',
+        xOut.text.startsWith(`memos,5,`) &&
+          dbRows.length >= 2 &&
+          dbRows.every((row) => /^\d+$/.test(row[5])),
+        JSON.stringify(dbRows.map((row) => row.slice(0, 7)))
+      );
+      const dbNewDirs = (await db.directory.toArray()).filter((dir) => dir.title === 'LogDir' && dir.owner === String(xRootNew));
+      /** the born that was written in the file, before the directories were deleted and imported */
+      const dbWritten = dbRows.find((row) => row[2] === `${TEST_TITLE}/LogDir`)?.[5];
+      check(
+        'dir born: export then import keeps born of the directory as it was',
+        dbNewDirs.length === 1 && dbWritten !== undefined && String(dbNewDirs[0].born) === dbWritten,
+        `${dbWritten} / ${dbNewDirs.map((dir) => dir.born)}`
+      );
+      /** rename, icon, priority, sides and mv never touch it */
+      const dbDir = dbNewDirs[0];
+      const dbBorn = dbDir?.born;
+      if (dbDir) {
+        const dbOther = String(await this.core.mkdir(String(xRootNew), '📁', 'BornOther', ['A', 'B']));
+        const dbOtherBorn = (await db.directory.get(dbOther as any))?.born;
+        /** the sides of the other directory: one is renamed, a third is added */
+        await this.core.editDirectory(dbOther, [
+          { position: 1, value: 'Front' },
+          { position: 3, value: 'Extra' },
+        ]);
+        /** the name, the icon and the priority of the imported one, then it moves into the other */
+        await this.core.editDirectory(dbDir.id, [], { icon: '🇫🇷', name: 'LogDirRenamed', priority: 7 });
+        await this.core.moveDir(dbDir.id, dbOther);
+        const dbAfter = await db.directory.get(dbDir.id as any);
+        check(
+          'dir born: edit (name, icon, priority, sides) and mv do not change born',
+          dbAfter?.born === dbBorn &&
+            dbAfter?.title === 'LogDirRenamed' &&
+            dbAfter?.priority === 7 &&
+            dbAfter?.owner === dbOther &&
+            (await db.directory.get(dbOther as any))?.born === dbOtherBorn &&
+            typeof dbOtherBorn === 'number',
+          JSON.stringify(dbAfter)
+        );
+        /** back where it was, so what follows sees the directory as before */
+        await this.core.moveDir(dbDir.id, String(xRootNew));
+        await this.core.editDirectory(dbDir.id, [], { name: 'LogDir' });
+        await this.core.removeDir(dbOther);
+      }
+      /** a file of version 4 (no born cell) and a version 5 one with an empty cell: none is invented */
+      const dbV5 = toCsv([
+        ['memos', '5', 'new', '2020-01-01T00:00:00.000Z'],
+        ['dir', 'd1', `${TEST_TITLE}/BornV5`, '', '', '', 'Q', 'A'],
+        ['dir', 'd2', `${TEST_TITLE}/BornHas`, '', '', '1700000000000', 'Q', 'A'],
+      ]);
+      await this.exchange.importCsv(toCsv([['memos', '4', 'old', '2020-01-01T00:00:00.000Z'], ['dir', 'd1', `${TEST_TITLE}/BornV4`, '', '', 'Q', 'A']]));
+      await this.exchange.importCsv(dbV5);
+      const dbGet = async (title: string) => (await db.directory.toArray()).find((dir) => dir.title === title);
+      check(
+        'dir born: an old file (version 4, no born cell) imports without born, none is invented',
+        (await dbGet('BornV4')) !== undefined &&
+          (await dbGet('BornV4'))?.born === undefined &&
+          !('born' in ((await dbGet('BornV4')) as object)) &&
+          (await dbGet('BornV5'))?.born === undefined &&
+          (await dbGet('BornHas'))?.born === 1700000000000,
+        JSON.stringify([await dbGet('BornV4'), await dbGet('BornV5'), await dbGet('BornHas')])
+      );
+      /** merging into a directory that exists does not replace it: not its born, not its icon */
+      const dbBefore = await dbGet('BornHas');
+      await this.exchange.importCsv(
+        toCsv([
+          ['memos', '5', 'new', '2020-01-01T00:00:00.000Z'],
+          ['dir', 'd1', `${TEST_TITLE}/BornHas`, '🔥', '9', '1800000000000', 'Q', 'A'],
+        ])
+      );
+      const dbMerged = await dbGet('BornHas');
+      check(
+        'dir born: importing a directory that is already there leaves it, and its born, as it was',
+        dbBefore !== undefined &&
+          dbMerged?.born === 1700000000000 &&
+          dbMerged?.icon === dbBefore.icon &&
+          dbMerged?.priority === dbBefore.priority,
+        JSON.stringify([dbBefore, dbMerged])
       );
 
       /** --no-log: the deck only, the counters of the cards (in spec) stay */

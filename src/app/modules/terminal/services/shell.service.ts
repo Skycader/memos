@@ -188,7 +188,14 @@ export class ShellService {
     const quoted = buffer[start] === QUOTE;
     const partial = buffer.slice(quoted ? start + 1 : start);
 
-    const options = await command.complete(partial, this.context(this.silent, []));
+    /** the words before it, for a command whose completion depends on a flag (rm -rf) */
+    let before: string[] = [];
+    try {
+      before = tokenize(buffer.slice(firstSpace, start));
+    } catch {
+      before = [];
+    }
+    const options = await command.complete(partial, this.context(this.silent, []), before);
     return this.apply(buffer, start, options, '', quoted);
   }
 

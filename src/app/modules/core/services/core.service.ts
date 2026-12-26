@@ -58,7 +58,8 @@ export class CoreService {
      * TABLE STRUCTURE
      */
     const id = await this.freeId('dir');
-    return await this.db.add.dir(id, owner, icon, title, fields);
+    /** born: the moment of creation, set once and read only (see Directory.born) */
+    return await this.db.add.dir(id, owner, icon, title, fields, Date.now());
   }
 
   /**

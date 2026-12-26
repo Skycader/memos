@@ -149,6 +149,7 @@ export interface TerminalCommand {
   run(args: string[], ctx: CommandContext): Promise<void> | void;
   /**
    * Tab completion of the last word: return everything that word can become
+   * @param before the words typed after the command name and before this one (`rm -rf Fr`: ['-rf'])
    */
-  complete?(partial: string, ctx: CommandContext): Promise<string[]>;
+  complete?(partial: string, ctx: CommandContext, before?: string[]): Promise<string[]>;
 }

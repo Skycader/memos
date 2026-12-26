@@ -10,12 +10,13 @@ import { Review, ReviewKind } from '../database/services/db';
 
 /** the first cell of the first row, and the version of the layout of the file */
 export const FORMAT = 'memos';
-export const VERSION = '4';
+export const VERSION = '5';
 /**
  * the layouts that can be read: 1 has no priority cells, 1 and 2 have no keys and no history,
- * 3 has a seventh cell `mode` in its review rows (read and ignored: there is one mode now)
+ * 3 has a seventh cell `mode` in its review rows (read and ignored: there is one mode now),
+ * 1 to 4 have no `born` cell in a directory row (5 has it, after the priority)
  */
-export const READABLE = ['1', '2', '3', '4'];
+export const READABLE = ['1', '2', '3', '4', '5'];
 /** the row that opens the second layer */
 export const REVIEWS = 'reviews';
 export const KINDS: ReviewKind[] = ['right', 'same', 'wrong', 'fail', 'postpone'];
@@ -32,9 +33,10 @@ export interface ReviewLine {
 export interface ReadFile {
   /**
    * The rows of layer 1 in one layout for every version:
-   *   dir,<path>,<icon>,<priority>,<field>...
+   *   dir,<path>,<icon>,<priority>,<born>,<field>...
    *   card,<path>,<next>,<prev>,<priority>,<spec>,<side>...
-   * (a keyed row of version 3 is turned into it, the directory key into its path)
+   * (a keyed row is turned into it, the directory key into its path; `born` is empty in files
+   * older than version 5: it is never invented)
    */
   deck: string[][];
   /** the file-local key of each row of `deck`; undefined in files of version 1 and 2 */
@@ -106,7 +108,12 @@ export function readLayers(rows: string[][]): ReadFile {
   if (!READABLE.includes(head[1])) throw new Error(`Unsupported version of the file: "${head[1]}"`);
   /** a file of version 1 has no priority cells: the rows are widened, so the rest sees one layout */
   const old = head[1] === '1';
-  const keyed = head[1] === '3' || head[1] === '4';
+  const keyed = head[1] === '3' || head[1] === '4' || head[1] === '5';
+  /** only version 5 has the `born` cell of a directory, right after the priority */
+  const hasBorn = head[1] === '5';
+  /** a directory row [dir, path, icon, priority, ...rest] in the one layout: with the born cell */
+  const withBorn = (row: string[]): string[] =>
+    hasBorn ? row : [...row.slice(0, 4), '', ...row.slice(4)];
 
   const result: ReadFile = { deck: [], keys: [], reviews: [] };
   /** directory key -> path; the keys of a file are all different */
@@ -136,18 +143,21 @@ export function readLayers(rows: string[][]): ReadFile {
 
     if (row[0] === 'dir') {
       if (keyed) {
-        if (row.length < 5) throw new Error(`${where}: a directory needs a key, a path, an icon and a priority`);
+        if (row.length < (hasBorn ? 6 : 5))
+          throw new Error(
+            `${where}: a directory needs a key, a path, an icon, a priority${hasBorn ? ' and a born' : ''}`
+          );
         if (!pathIsValid(row[2])) throw new Error(`${where}: bad directory path "${row[2]}"`);
         claim(row[1], where);
         dirs.set(row[1], row[2]);
-        result.deck.push(['dir', ...row.slice(2)]);
+        result.deck.push(withBorn(['dir', ...row.slice(2)]));
         result.keys.push(row[1]);
         return;
       }
       if (row.length < (old ? 3 : 4))
         throw new Error(`${where}: a directory needs a path, an icon${old ? '' : ' and a priority'}`);
       if (!pathIsValid(row[1])) throw new Error(`${where}: bad directory path "${row[1]}"`);
-      result.deck.push(old ? [row[0], row[1], row[2], '', ...row.slice(3)] : row);
+      result.deck.push(withBorn(old ? [row[0], row[1], row[2], '', ...row.slice(3)] : row));
       result.keys.push(undefined);
     } else if (row[0] === 'card') {
       if (keyed) {

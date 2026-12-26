@@ -270,26 +270,80 @@ export const edit: TerminalCommand = {
 /** a value in the report: in backticks, so an empty one and one with spaces are visible */
 const show = (value: string) => '`' + value + '`';
 
+/**
+ * The flags of `rm` that make it remove a directory, like `rmdir`: -rf, -fr and -r
+ * (there is no confirmation to skip, so -f changes nothing; it is accepted for the habit)
+ */
+const DIR_FLAGS = ['-rf', '-fr', '-r'];
+
+/**
+ * Remove a directory with everything inside, the one way for `rmdir` and `rm -rf`:
+ * a title in the current directory wins, otherwise the word is an id
+ * @throws Error if there is no such directory
+ */
+async function removeDirectory(what: string, ctx: CommandContext): Promise<void> {
+  const titled = (await ctx.core.lsdir(ctx.terminal.getCDI(), 0)).find((dir) => dir.title === what);
+  const id = titled?.id ?? what;
+  const removed = await ctx.core.removeDir(id);
+  if (removed.dirs === 0) throw new Error(`There is no directory "${what}" here (see ls)`);
+  /** we may have just removed the directory we are standing in */
+  await ctx.terminal.revalidate();
+
+  /** the directory itself is not "inner": only what was inside it is counted */
+  const inner = removed.dirs - 1;
+  ctx.out(
+    `Removed directory ${what} with ${inner} inner director${inner === 1 ? 'y' : 'ies'} ` +
+      `and ${removed.cards} card${removed.cards === 1 ? '' : 's'}`
+  );
+}
+
+/** the ids and the titles of the directories of the current directory, for Tab */
+async function directoryNames(ctx: CommandContext): Promise<string[]> {
+  const dirs = await ctx.core.lsdir(ctx.terminal.getCDI(), 0);
+  return [...dirs.map((dir) => dir.id), ...dirs.map((dir) => dir.title)];
+}
+
 export const rm: TerminalCommand = {
   name: 'rm',
   group: 'edit',
-  usage: 'rm <id>',
-  description: 'remove a card',
-  why: 'Gets rid of one card you do not need. Directories are removed with rmdir.',
-  examples: ['rm Lzad  # the id is shown by ls c'],
+  usage: 'rm <id> | rm -rf <title or id>',
+  description: 'remove a card, or with -rf a directory',
+  why:
+    'Gets rid of one card you do not need. With -rf (also -fr, -r) it removes a directory with everything ' +
+    'inside, exactly as rmdir does.',
+  examples: [
+    'rm Lzad  # the id is shown by ls c',
+    'rm -rf French  # a directory by title, the same as rmdir French',
+    'rm -rf aB3x  # a directory by id, as shown by ls',
+  ],
   notes: [
-    'Tab completes the id of a card in the current directory',
-    'Cards only: give the id of a directory and rm refuses, pointing you to rmdir',
+    'Without a flag: cards only, by id; give the id of a directory and rm refuses, pointing you to rmdir and rm -rf',
+    'With -rf, -fr or -r: exactly one argument, the title or the id of a directory; it works as rmdir (a title in the current directory wins, the same message, the same errors)',
+    'A flag never removes a card: rm -rf with the id of a card says there is no such directory',
+    'Tab completes the id of a card in the current directory; after -rf it completes the titles and ids of directories',
     'There is no confirmation and no undo: export first if in doubt',
   ],
   async run(args, ctx) {
-    if (args.length !== 1) throw new Error('Usage: rm <id> (see ids in ls)');
+    if (args[0] !== undefined && args[0].startsWith('-')) {
+      if (!DIR_FLAGS.includes(args[0])) throw new Error(`Unknown option "${args[0]}": use rm -rf <title or id>`);
+      if (args.length !== 2) throw new Error('Usage: rm -rf <title or id> (see ls)');
+      await removeDirectory(args[1], ctx);
+      return;
+    }
+    if (args.length !== 1) throw new Error('Usage: rm <id> (see ids in ls) | rm -rf <title or id>');
     const id = args[0];
     if ((await ctx.core.removeCard(id)) === 0)
-      throw new Error(`There is no card with the id ${id} (directories are removed with rmdir)`);
+      throw new Error(
+        `There is no card with the id ${id} (directories are removed with rmdir or rm -rf)`
+      );
     ctx.out(`Removed card ${id}`);
   },
-  async complete(partial, ctx) {
+  async complete(partial, ctx, before = []) {
+    /** after the flag the word is a directory, otherwise a card */
+    if (before.length === 1 && DIR_FLAGS.includes(before[0]))
+      return (await directoryNames(ctx)).filter((name) => name.startsWith(partial));
+    if (before.length > 0) return [];
+    if (partial.startsWith('-')) return DIR_FLAGS.filter((flag) => flag.startsWith(partial));
     const ids = await ctx.core.cardIds(ctx.terminal.getCDI());
     return ids.filter((id) => id.startsWith(partial));
   },
@@ -300,7 +354,9 @@ export const rmdir: TerminalCommand = {
   group: 'edit',
   usage: 'rmdir <title or id>',
   description: 'remove a directory with everything inside',
-  why: 'Gets rid of a directory you do not need, together with all its cards and sub-directories.',
+  why:
+    'Gets rid of a directory you do not need, together with all its cards and sub-directories. ' +
+    'rm -rf <title or id> does the same.',
   examples: [
     'rmdir French  # by title, in the current directory',
     'rmdir `My French`  # backticks for a title with spaces',
@@ -311,31 +367,16 @@ export const rmdir: TerminalCommand = {
     'Tab completes the titles and ids of directories in the current directory',
     'Removes everything inside too, at any depth, in one go',
     'Says how many inner directories and cards went with it, for example: Removed directory aB3x with 3 inner directories and 46 cards',
+    'rm -rf <title or id> is the same command under another name (-fr and -r work too)',
     'There is no confirmation and no undo: export first if in doubt',
   ],
   async run(args, ctx) {
     const what = args.at(0);
     if (!what || args.length !== 1) throw new Error('Usage: rmdir <title or id> (see ls)');
-    /** a title in this directory wins, as in cd, mv and edit */
-    const titled = (await ctx.core.lsdir(ctx.terminal.getCDI(), 0)).find((dir) => dir.title === what);
-    const id = titled?.id ?? what;
-    const removed = await ctx.core.removeDir(id);
-    if (removed.dirs === 0) throw new Error(`There is no directory "${what}" here (see ls)`);
-    /** we may have just removed the directory we are standing in */
-    await ctx.terminal.revalidate();
-
-    /** the directory itself is not "inner": only what was inside it is counted */
-    const inner = removed.dirs - 1;
-    ctx.out(
-      `Removed directory ${what} with ${inner} inner director${inner === 1 ? 'y' : 'ies'} ` +
-        `and ${removed.cards} card${removed.cards === 1 ? '' : 's'}`
-    );
+    await removeDirectory(what, ctx);
   },
   async complete(partial, ctx) {
-    const dirs = await ctx.core.lsdir(ctx.terminal.getCDI(), 0);
-    return [...dirs.map((dir) => dir.id), ...dirs.map((dir) => dir.title)].filter((name) =>
-      name.startsWith(partial)
-    );
+    return (await directoryNames(ctx)).filter((name) => name.startsWith(partial));
   },
 };
 
