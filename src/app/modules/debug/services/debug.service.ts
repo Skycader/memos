@@ -178,6 +178,36 @@ export class DebugService {
         `jb: ${jbApplied}, default: ${defaultApplied}`
       );
       check('font: the JetBrains Mono file loads', jbLoaded);
+
+      /** the emoji font is a second setting: data-emoji, --font-emoji, the file of Noto Color Emoji */
+      const userEmoji = this.font.emoji;
+      const emojiAttr = () => document.documentElement.getAttribute('data-emoji');
+      const rootVar = (name: string) => getComputedStyle(document.documentElement).getPropertyValue(name);
+      this.font.setEmoji('NotoColorEmoji');
+      const notoApplied =
+        emojiAttr() === 'NotoColorEmoji' &&
+        localStorage.getItem('memos.emoji') === 'NotoColorEmoji' &&
+        rootVar('--font-emoji').includes('Noto Color Emoji') &&
+        rootVar('--font').includes('Noto Color Emoji');
+      let notoLoaded = false;
+      try {
+        notoLoaded = (await document.fonts.load('13px "Noto Color Emoji"', '🇩🇪')).length > 0;
+      } catch {
+        /** the file could not be fetched */
+      }
+      this.font.setEmoji('system');
+      const systemApplied =
+        emojiAttr() === 'system' &&
+        localStorage.getItem('memos.emoji') === 'system' &&
+        !rootVar('--font-emoji').includes('Noto Color Emoji') &&
+        rootVar('--font').includes('Segoe UI Emoji');
+      this.font.setEmoji(userEmoji);
+      check(
+        'font --emoji: NotoColorEmoji and system are applied and remembered, separately from the text font',
+        notoApplied && systemApplied && this.font.current === userFont,
+        `noto: ${notoApplied}, system: ${systemApplied}`
+      );
+      check('font --emoji: the Noto Color Emoji file loads', notoLoaded);
       const userLine = this.font.line;
       this.font.setLine(1.6);
       const lineApplied =

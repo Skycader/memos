@@ -203,7 +203,7 @@ B: интервал 100 ч, просрочена на 10 ч  ->  rotten = 10 / 1
 | [help](#cmd-help) | System | справка |
 | [clear](#cmd-clear) | System | очистить экран |
 | [theme](#cmd-theme) | System | тёмная или светлая тема |
-| [font](#cmd-font) | System | шрифт и межстрочный интервал |
+| [font](#cmd-font) | System | шрифт текста и emoji, межстрочный интервал |
 | [drop](#cmd-drop) | System | стереть всю базу (с подтверждением) |
 | [seed](#cmd-seed) | Testing and diagnostics | создать каталог Demo с тестовыми данными |
 | [test](#cmd-test) | Testing and diagnostics | самотест |
@@ -839,17 +839,25 @@ theme          # текущая и доступные
 
 ### font
 
-**Синтаксис:** `font <JetBrainsMono|default>` и `font line [1-3|default]`
+**Синтаксис:** `font [<имя>] [--text=<имя>] [--emoji=<имя>]` и `font line [1-3|default]`
 
 **Что делает:** меняет шрифт терминала или (`line`) межстрочный интервал. Без аргумента показывает текущее и доступное. Интервал — число от 1 до 3 (стандартный 1.25; запятая допустима: `1,5` = `1.5`). Выбор запоминается.
 
 ```terminal
-font JetBrainsMono   # шрифт JetBrainsMono
+font JetBrainsMono   # шрифт текста JetBrainsMono (то же, что --text=JetBrainsMono)
+font --text=default  # шрифт текста по умолчанию (monospace браузера)
+font --emoji=system  # emoji рисует система
+font --emoji=NotoColorEmoji   # emoji из файла приложения (по умолчанию)
+font --text=JetBrainsMono --emoji=NotoColorEmoji   # оба сразу
 font line 1.6        # больше воздуха между строками
 font line default    # стандартный интервал 1.25
 ```
 
-**Ограничения:** тема, шрифт и интервал лежат в `localStorage`, поэтому `drop` их не трогает.
+**Два шрифта.** Шрифт текста (`default`, `JetBrainsMono`) и шрифт emoji (`NotoColorEmoji`, `system`) — разные настройки. Голое имя или `--text=` меняет **только текст**; emoji меняет только `--emoji=` (`--emoji=default` — это `NotoColorEmoji`). Имена без учёта регистра. Если одно из имён неверно, не меняется ничего, в том числе другой шрифт той же команды. Без аргументов команда показывает оба текущих шрифта и доступные. Tab дополняет флаги и значения после них.
+
+**Emoji.** `NotoColorEmoji` — 11 файлов `assets/fonts/NotoColorEmoji.N.woff2` (Google, SIL OFL, всего 2 МБ), разрезанных по `unicode-range`: браузер скачивает только те, символы которых есть на экране, поэтому иконки каталогов и флаги выглядят одинаково на любой системе. `system` оставляет emoji шрифтам системы. Иконка каталога задаётся в `mkdir 🇩🇪 German ...` или `edit <название> icon:🌎`.
+
+**Ограничения:** тема, шрифт текста, шрифт emoji и интервал лежат в `localStorage` (`memos.font`, `memos.emoji`, `memos.line`), поэтому `drop` их не трогает.
 
 <a id="cmd-drop"></a>
 

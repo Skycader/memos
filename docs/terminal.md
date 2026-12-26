@@ -83,6 +83,11 @@ A command that takes one of a fixed set of values (`font`, `theme`) follows one 
 called bare it shows the current value **and** the available ones, a wrong value says
 `Usage: ... <a|b>`, and `complete` returns the values so Tab finishes them.
 
+`font [<name>] [--text=<name>] [--emoji=<name>]` sets two fonts: the text (`default`, `JetBrainsMono`) and the emoji
+(`NotoColorEmoji`, the bundled file and the default, or `system`). A bare name or `--text=` changes the text only; the emoji
+change only with `--emoji=`. Both are checked before anything is written. They are the CSS variables `--font-text` and
+`--font-emoji` (`data-font`, `data-emoji` on `<html>`), remembered as `memos.font` and `memos.emoji`.
+
 `font line <1-3|default>` sets the space between the lines (the CSS `line-height`, 1.25 by default;
 `1,5` works as `1.5`). It is kept in `localStorage` (`memos.line`) and applied through the variable
 `--line`, like the font.

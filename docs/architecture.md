@@ -56,7 +56,7 @@ v4 adds the `review` table (`++id, card, at`): the review log, see [terminal.md]
 
 ## Settings
 
-The color theme (`memos.theme`) and the terminal font (`memos.font`) are the only settings.
+The color theme (`memos.theme`), the text font (`memos.font`), the emoji font (`memos.emoji`) and the line space (`memos.line`) are the only settings.
 They are kept in `localStorage`, not in the database, so `drop` does not reset them.
 Both work the same way: a `data-theme` / `data-font` attribute on `<html>` switches CSS
 variables in `styles.scss`. See `core/services/theme.service.ts` and `font.service.ts`.

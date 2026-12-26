@@ -43,5 +43,4 @@ Thumbs.db
 
 # Local font experiments (large/proprietary; not bundled)
 /src/assets/fonts/AppleColorEmoji-Linux.ttf
-/src/assets/fonts/NotoColorEmoji.ttf
 /src/assets/fonts/Segoe.UI.Emoji.with.Twemoji.Flags.ttf

@@ -56,6 +56,9 @@ context: |
   `mkdir [icon] <title> [sides...]`: the first word is the icon only when it is exactly one emoji (core/models/title.ts,
   isIcon); a title has 2+ characters, only letters, digits, single spaces, - and _ (no /, ., .., emoji, special
   characters), checked by mkdir and by edit name:. Old directories and imports are not checked.
+  `font [<name>] [--text=<name>] [--emoji=<name>]`: two fonts, text (default, JetBrainsMono) and emoji
+  (NotoColorEmoji = the bundled assets/fonts/NotoColorEmoji.N.woff2, 11 files of 2 MB cut by unicode-range, OFL, the default; system); a bare name changes
+  the text only. Twemoji was dropped by the owner. CSS: --font-text, --font-emoji, data-font, data-emoji.
   Documentation trigger: after any change of behaviour, commands, fields, formats, flags or limits,
   follow the checklist in .claude/CLAUDE.md (docs/MEMOS.md first; a data field or CSV change also
   needs docs/exchange.md and this file).

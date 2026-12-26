@@ -9,7 +9,17 @@ import { Inject, Injectable } from '@angular/core';
 export const FONTS = ['default', 'JetBrainsMono'] as const;
 export type Font = (typeof FONTS)[number];
 
+/**
+ * Fonts of the emoji, set apart from the text font: `font --emoji=<name>`.
+ * `NotoColorEmoji` is the bundled file (the same emoji on every system, the default);
+ * `system` leaves the emoji to the fonts of the system
+ */
+export const EMOJI_FONTS = ['NotoColorEmoji', 'system'] as const;
+export type EmojiFont = (typeof EMOJI_FONTS)[number];
+export const EMOJI_DEFAULT: EmojiFont = 'NotoColorEmoji';
+
 const STORAGE_KEY = 'memos.font';
+const EMOJI_KEY = 'memos.emoji';
 const LINE_KEY = 'memos.line';
 
 /** The space between lines is a plain number (the CSS line-height): 1 is tight, 2 is airy */
@@ -28,12 +38,36 @@ export class FontService {
    */
   public current: Font = 'default';
 
+  /** Font of the emoji (data-emoji on <html>), remembered as `memos.emoji` */
+  public emoji: EmojiFont = EMOJI_DEFAULT;
+
   /** Space between the lines of the terminal (line-height), set by `font line` */
   public line = LINE_DEFAULT;
 
   constructor(@Inject(DOCUMENT) private document: Document) {
     this.apply(this.load());
+    this.applyEmoji(this.loadEmoji());
     this.applyLine(this.loadLine());
+  }
+
+  /**
+   * Switch the font of the emoji and remember the choice
+   */
+  public setEmoji(font: EmojiFont) {
+    this.applyEmoji(font);
+    try {
+      localStorage.setItem(EMOJI_KEY, font);
+    } catch {
+      /** no storage: the choice just won't be remembered */
+    }
+  }
+
+  /**
+   * Find an emoji font by the typed name, ignoring case; `default` is the bundled one
+   */
+  public findEmoji(name: string | undefined): EmojiFont | undefined {
+    if (name?.toLowerCase() === 'default') return EMOJI_DEFAULT;
+    return EMOJI_FONTS.find((font) => font.toLowerCase() === name?.toLowerCase());
   }
 
   /**
@@ -81,6 +115,19 @@ export class FontService {
   private apply(font: Font) {
     this.current = font;
     this.document.documentElement.setAttribute('data-font', font);
+  }
+
+  private applyEmoji(font: EmojiFont) {
+    this.emoji = font;
+    this.document.documentElement.setAttribute('data-emoji', font);
+  }
+
+  private loadEmoji(): EmojiFont {
+    try {
+      return this.findEmoji(localStorage.getItem(EMOJI_KEY) ?? undefined) ?? EMOJI_DEFAULT;
+    } catch {
+      return EMOJI_DEFAULT;
+    }
   }
 
   private applyLine(line: number) {

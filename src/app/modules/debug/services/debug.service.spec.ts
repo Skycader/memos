@@ -106,6 +106,8 @@ describe('DebugService', () => {
       'born: export then import keeps born as it was',
       'born: a second import of the same file does not touch the card',
       'born: a card imported from a file without born stays without it',
+      'font --emoji: NotoColorEmoji and system are applied and remembered',
+      'font --emoji: the Noto Color Emoji file loads',
       'mkdir 🇩🇪 German Original Translation: the emoji is the icon',
       'mkdir German Original Translation: no icon',
       'mkdir: a one-character title, a bare icon, special characters',
