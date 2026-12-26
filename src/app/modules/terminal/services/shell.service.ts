@@ -42,6 +42,9 @@ export class ShellService {
   /** the card that the waiting command shows (repetition mode): the view draws it as the prompt */
   public card: CardView | null = null;
 
+  /** the width of the screen in characters, set by the view before a command runs; tables use it to cut less */
+  public columns: number | undefined;
+
   /**
    * Is a command waiting for an answer? Then the next line typed is that answer,
    * not a command: the view hands it over with answer()
@@ -229,6 +232,7 @@ export class ShellService {
   private context(io: Output, answers?: string[]): CommandContext {
     return {
       ...io,
+      columns: this.columns,
       chips: (items) =>
         io.chips ? io.chips(items) : io.out(items.map((item) => item.text).join(' ')),
       confirm: (question) => this.confirm(question, io, answers),

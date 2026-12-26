@@ -25,7 +25,7 @@ import { renderTable } from '../services/table';
 import { anyNames, pathNames, startingWith } from './targets';
 
 /** the commands of the mode, `/help` first; Tab completes them */
-const MODE_COMMANDS = ['/help', '/postpone', '/nullify', '/same', '/tip', '/exit'];
+const MODE_COMMANDS = ['/help', '/postpone', '/nullify', '/forgot', '/same', '/tip', '/exit'];
 
 /** what the user can type to leave the mode, with or without the slash */
 const LEAVE = ['exit', 'done', '/exit', '/done'];
@@ -34,6 +34,7 @@ const MODE_HELP = [
   'Type the answer and press Enter. Commands of the mode:',
   '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
   '  /nullify          start the card over, due at once',
+  '  /forgot           the same, and the right answer is shown, to remember it',
   '  /same             a right answer, the rest is not made longer',
   '  /tip              the tip of the card, or the answer with letters hidden',
   '  /help             this list',
@@ -44,7 +45,8 @@ const MODE_HELP = [
 const AUDIT_HELP = [
   'Type the answer and press Enter. This card is not due yet, you are checking it. Commands of the mode:',
   '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
-  '  /nullify          forgot it: start the card over, due at once (a fail)',
+  '  /nullify          start the card over, due at once (a fail)',
+  '  /forgot           the same, and the right answer is shown, to remember it',
   '  /same             a right answer (the same as typing it)',
   '  /tip              the tip of the card, or the answer with letters hidden',
   '  /help             this list',
@@ -172,10 +174,12 @@ async function askOne(
           { text: formatSpan(card.next - at), kind: 'time' },
         ]);
         return { leave: false, result: 'moved', misses };
-      } else if (name === '/nullify') {
-        /** the rest is lost down to zero: that is a fail */
+      } else if (name === '/nullify' || name === '/forgot') {
+        /** the rest is lost down to zero: that is a fail, one line of the log (`/forgot` is the same fail) */
         card = await ctx.core.record(card.id, 'fail', nullify(at), { ...how, kind: 'fail' });
         ctx.out('Started over: the card is due at once');
+        /** /forgot reminds: the right answer, whole, never cut */
+        if (name === '/forgot') ctx.out(`Answer: ${card.contents[round.answer]}`);
         if (card.spec.suspended)
           ctx.chips([
             { text: 'leech', kind: 'warn', icon: 'move' },
@@ -368,6 +372,7 @@ export const ask: TerminalCommand = {
     'ask r  # the auditor: one random card that is NOT due, to check that it is still known (ask random too)',
     'ask r max 3 French  # the 3 cards of French with the longest rest, the least audited first',
     '/postpone 60m  # inside: put this card off for an hour',
+    '/forgot  # inside: start the card over (a fail) and see the right answer, to remember it',
     '/help  # inside: the commands of the mode',
     'exit  # inside: leave (done does the same)',
   ],
@@ -375,7 +380,7 @@ export const ask: TerminalCommand = {
     'The card shows the field and the directory, the side to translate, how much the card is ' +
       'needed (100% is as late as it was expected), how long it has lived (dd:hh:mm) and the commands',
     'A right answer makes the next rest twice the time the card stood since its last repeat (1.5 times after /tip): a card of 16 minutes comes back after 32; a wrong one only says how much of the right answer matches, the card stays and nothing is written',
-    '/postpone moves only the next repeat; /same is a right answer that keeps the rest as it was',
+    '/postpone moves only the next repeat; /same is a right answer that keeps the rest as it was; /nullify starts the card over quietly, /forgot does the same (one fail) and prints the right answer whole, never cut',
     'A side that is question only is always shown and never asked to be typed',
     'The side to type is never random: a card walks all ordered pairs of its sides, 1>2, 2>1 for two sides; 1>2, 1>3, 2>1, 2>3, 3>1, 3>2 for three (the side before > is shown, after it is typed). The place in the cycle is kept on the card (spec.round): it moves on only after a right answer (/same too), a wrong answer shows the same pair again, /postpone, /nullify and null keep it',
     'Letters are compared in any case, spaces around and between words do not count',

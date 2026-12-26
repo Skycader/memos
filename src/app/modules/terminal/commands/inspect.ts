@@ -2,7 +2,8 @@ import { Card } from '../../database/services/db';
 import { normalizeTag } from '../../repeat/meta';
 import { TerminalCommand } from './command';
 import { cardTable } from '../services/listing';
-import { pathNames, startingWith } from './targets';
+import { cardBlock } from '../services/card-view';
+import { cardNames, pathNames, startingWith } from './targets';
 
 const FIND_USAGE = 'Usage: find [-c <directory>]... [-f] <text>';
 
@@ -100,7 +101,7 @@ export const find: TerminalCommand = {
       for (; at < found.length && found[at].dir.id === dir.id; at++) group.push(found[at].card as Card);
       /** every part of the path has its icon right before its title: /🌎 Languages/🇫🇷 French */
       if (lines.length > 0) lines.push('');
-      lines.push(found[at - group.length].shown, ...cardTable(group, dir.fields, now, full).slice(2));
+      lines.push(found[at - group.length].shown, ...cardTable(group, dir.fields, now, full, ctx.columns).slice(2));
     }
     lines.push('', `Found ${found.length} card${found.length === 1 ? '' : 's'}`);
     ctx.out(lines.join('\n'));
@@ -111,5 +112,37 @@ export const find: TerminalCommand = {
     /** the options stand before the text: once the text began there is nothing to complete */
     const optionsOnly = before.every((word, at) => word === '-f' || word === '-c' || before[at - 1] === '-c');
     return optionsOnly ? startingWith(['-c', '-f'], partial) : [];
+  },
+};
+
+export const show: TerminalCommand = {
+  name: 'show',
+  group: 'navigation',
+  usage: 'show <card id>',
+  description: 'show one card whole: every side in full, its role, the schedule',
+  why:
+    'A table cuts a long text with a dot dot dot. show prints one card as a block: every side whole, with the name of the side ' +
+    'and its role ([answer] or [question only]), then when it comes back, its rest and its fields. Only reads.',
+  examples: ['show Lzad  # the card with this id, from any directory'],
+  notes: [
+    'The id is the one ls shows; the card does not have to be in the current directory',
+    'A side with line breaks keeps them; an empty side is shown as (empty)',
+    'Directories are not shown: use ls d (an id of a directory is an error that says so)',
+  ],
+  async run(args, ctx) {
+    if (args.length !== 1) throw new Error('Usage: show <card id> (see ids in ls)');
+    const id = args[0];
+    const card = await ctx.core.card(id);
+    if (!card) {
+      if (await ctx.core.dir(id))
+        throw new Error(`${id} is a directory: show takes a card (ls d lists directories, ls shows a directory's cards)`);
+      throw new Error(`There is no card with the id ${id}`);
+    }
+    const dir = await ctx.core.dir(card.owner);
+    ctx.out(cardBlock(card, dir?.fields ?? [], await ctx.core.pathOf(card.owner, true), Date.now()).join('\n'));
+  },
+  async complete(partial, ctx, before = []) {
+    /** one card id, from the current directory (any other id can be typed) */
+    return before.length > 0 ? [] : startingWith(await cardNames(ctx), partial);
   },
 };

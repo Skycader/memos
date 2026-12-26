@@ -149,8 +149,8 @@ la maison
   shares with the right answer over the length of the answer (`Un` of `Un chat` is 2/7). A wrong
   letter drops the bar back; an answered card keeps the bar it had.
 - `exit` or `done` (with or without a `/`) and Esc leave. Tab completes `/commands`.
-- Commands: `/postpone [time]` (10m by default, moves only `next`), `/nullify`, `/same` (a right
-  answer with the growth of 1), `/tip`, `/help`. A wrong answer only says the percent that matches.
+- Commands: `/postpone [time]` (10m by default, moves only `next`), `/nullify`, `/forgot` (the same fail, and the right answer
+  is printed whole: `Answer: ...`), `/same` (a right answer with the growth of 1), `/tip`, `/help`. A wrong answer only says the percent that matches.
 - Rules and arithmetic are pure functions in `repeat/schedule.ts`, checked by Karma.
 
 ### Listing (`ls`)
@@ -245,6 +245,11 @@ there is no command to edit it, and `null` does not touch it. `laps`, `fails` an
 `all`: right, wrong, fail, accuracy, postponed, and how many answers were given after a tip (columns `period right wrong fail accuracy postponed tip`). An attempt is
 an answer (right, wrong or a start over); `accuracy = right / attempts`, and postponing is not an attempt. The last line
 counts the cards, the leeches and the cards put aside. Code: `repeat/stats.ts` (pure).
+**`show <card id>`** prints one card as a block (`services/card-view.ts`, pure): every side whole, never cut, with its name and role
+(`[answer]`, `[question only]`), then `next`, `rest` and the fields. A table cuts a long side with `…`; the width of a side in the `ls`
+and `find` tables now follows the width of the screen (`ShellService.columns`, measured by the view in characters before a command
+runs, `CommandContext.columns`): the sides share what the other columns leave, never narrower than 12; without a width (a test) 28.
+
 **`status [path]`** is a compact dashboard of the deck under the path (`repeat/status.ts`, pure: `statusOf` counts, `renderStatus`
 makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰` (today), `❐` (cards); bars of 10 characters (`▰` / `▱`).
 **Reviewed** here is `right + same + fail`: `wrong` is not shown and not counted (it is not a state of a card), `postpone` is counted apart.

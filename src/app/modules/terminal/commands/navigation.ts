@@ -186,7 +186,7 @@ export const ls: TerminalCommand = {
     if (shown.length > 0) {
       if (lines.length > 0) lines.push('');
       const owner = await ctx.core.dir(here);
-      lines.push(...cardTable(shown, recursive ? [] : (owner?.fields ?? []), now, full));
+      lines.push(...cardTable(shown, recursive ? [] : (owner?.fields ?? []), now, full, ctx.columns));
     }
     if (!whole && pages > 1) {
       /** the hint repeats the listing, so the next page is of the same one */

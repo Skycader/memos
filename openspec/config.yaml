@@ -61,6 +61,9 @@ context: |
   -t excludes -d and -y, -y takes only -d=YYYY. The plain stats prints a hint about it. Tab: complete(partial, ctx, before) gets the
   words typed before the last one; commands/targets.ts has the helpers (cards where a card is taken,
   directories where a directory is, both only for edit, null and the first word of mv).
+  `show <card id>` prints one card whole (services/card-view.ts: every side uncut, role [answer] / [question only], schedule and
+  fields). ls/find card tables size the side columns by the screen width (ShellService.columns -> CommandContext.columns, 12 min,
+  28 when unknown), so `…` appears later. In ask, `/forgot` = `/nullify` (one fail) + prints `Answer: <side>` whole; `/nullify` stays quiet.
   `edit <card id> N:value`: the first character after N: is the role of the side (parseEditValue in sides.ts): `N:?` question
   only keeping the value, `N:!` a side to answer keeping the value, `N:?text` / `N:!text` set both, `N:??text` / `N:!!text` are the
   literal ?text / !text (answer side), plain `N:text` takes question only off, `N:` empties; a lone ? is a mark here (touch: a value).

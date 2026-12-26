@@ -1,6 +1,6 @@
 import { Card, Directory } from '../../database/services/db';
 import { formatSpan, intervalOf } from '../../repeat/schedule';
-import { renderTable } from './table';
+import { cellWidth, renderTable } from './table';
 
 /**
  * What `ls` prints: a table of directories and a table of cards. Pure: the time is given.
@@ -10,9 +10,12 @@ import { renderTable } from './table';
 /** an empty cell: a field that is not set */
 const NONE = '-';
 
-/** the widest a side of a card, a title or a tip may be in a cell */
+/** the widest a side of a card, a title or a tip may be in a cell when the width of the screen is not known */
 const SIDE_WIDTH = 28;
 const TIP_WIDTH = 24;
+
+/** a side is never cut narrower than this, whatever the screen */
+const SIDE_MIN = 12;
 
 /** the title of a block, in the look of `help` */
 const caption = (title: string) => ` * ${title}`;
@@ -55,8 +58,10 @@ export function nextCell(card: Card, now: number): string {
  * the own growth (coef), the counters (laps, fails, rew = early repeats of `ask r`, best = the longest rest it ever had),
  * the tags and the tip
  * @param fields the names of the sides of the directory
+ * @param columns the width of the screen in characters: the sides share what the other columns leave, so on a wide screen a
+ * text is cut later or not at all (`show <id>` prints a card whole). Not given: a side is cut at 28
  */
-export function cardTable(cards: Card[], fields: string[], now: number, full = false): string[] {
+export function cardTable(cards: Card[], fields: string[], now: number, full = false, columns?: number): string[] {
   const sides = Math.max(fields.length, ...cards.map((card) => card.contents.length));
   const names = Array.from({ length: sides }, (_, at) => fields[at] || `Side ${at + 1}`);
   const withPriority = !full && cards.some((card) => card.priority !== undefined);
@@ -99,6 +104,17 @@ export function cardTable(cards: Card[], fields: string[], now: number, full = f
   const align = head.map((title) =>
     ['laps', 'fails', 'rew', 'prio', 'coef'].includes(title) ? ('r' as const) : ('l' as const)
   );
-  const widths = head.map((title) => (title === 'tip' ? TIP_WIDTH : SIDE_WIDTH));
+  /** the columns 1..sides are the sides of the card */
+  const isSide = (at: number) => at >= 1 && at <= sides;
+  const widthOf = (at: number) => Math.max(cellWidth(head[at]), ...rows.map((row) => cellWidth(row[at])));
+  /** what the other columns take (at most their own limit) and the gaps of two between all the columns */
+  const others = head.reduce(
+    (sum, title, at) => (isSide(at) ? sum : sum + Math.min(widthOf(at), title === 'tip' ? TIP_WIDTH : 40)),
+    2 * (head.length - 1)
+  );
+  /** the sides share the rest of the line; without a screen width they are cut at SIDE_WIDTH as they always were */
+  const sideWidth =
+    columns === undefined ? SIDE_WIDTH : Math.max(SIDE_MIN, Math.floor((columns - others) / Math.max(1, sides)));
+  const widths = head.map((title, at) => (title === 'tip' ? TIP_WIDTH : isSide(at) ? sideWidth : SIDE_WIDTH));
   return [caption('Cards'), '', ...renderTable(head, rows, align, widths)];
 }

@@ -96,6 +96,8 @@ export interface ShellRunner {
 export interface CommandContext extends Output, ShellRunner {
   /** print a row of chips */
   chips(items: Chip[]): void;
+  /** the width of the screen in characters; undefined in a test or when it can not be measured */
+  columns?: number;
   /**
    * Ask the user to confirm what can not be undone: shows the warning, waits for the next line
    * they type and says whether it is exactly the word of the question (Esc cancels).

@@ -1926,6 +1926,61 @@ export class DebugService {
             sameAgain.prev > Date.now() - MIN,
           `${rest(nulled)} ${rest(sameAgain)}`
         );
+        /**
+         * /forgot: the same fail as /nullify, and the right answer is shown whole. /nullify stays quiet
+         */
+        await due(60 * MIN);
+        const forgotFails = (await cardNow()).spec.fails ?? 0;
+        const forgotLog = await db.review.where('card').equals(askCard.id).count();
+        const forgot = await ask(['/forgot']);
+        const forgotCard = await cardNow();
+        const forgotLines = await db.review.where('card').equals(askCard.id).toArray();
+        await due(60 * MIN);
+        const quiet = await ask(['/nullify']);
+        check(
+          'ask: /forgot is a fail (due at once, fails + 1, one line of the log) and shows the right answer; /nullify shows no answer',
+          forgot.err === '' &&
+            forgot.out.includes('Started over') &&
+            forgot.out.includes('Answer: chien') &&
+            forgotCard.next === forgotCard.prev &&
+            (forgotCard.spec.fails ?? 0) === forgotFails + 1 &&
+            forgotLines.length === forgotLog + 1 &&
+            forgotLines.at(-1)?.kind === 'fail' &&
+            !quiet.out.includes('Answer:'),
+          forgot.out + forgot.err + quiet.out
+        );
+        check(
+          'ask: /help lists /forgot, Tab completes it, the mode commands name it',
+          (await ask(['/help', 'done'])).out.includes('/forgot') && (await run('help ask')).out.includes('/forgot'),
+          (await ask(['/help', 'done'])).out.slice(0, 200)
+        );
+
+        /** show <id>: one card whole, from any directory, a directory id is an error that says so */
+        await run(`edit ${askCard.id} 1:?\`${'a long question '.repeat(5).trim()}\``);
+        const shown = await run(`show ${askCard.id}`);
+        const longText = 'a long question '.repeat(5).trim();
+        check(
+          'show <id>: every side whole (no dot dot dot), the name and the role of each side, the schedule; from any directory',
+          shown.err === '' &&
+            shown.out.includes(` * Card ${askCard.id}  in `) &&
+            shown.out.includes(longText) &&
+            shown.out.includes('[question only]') &&
+            shown.out.includes('[answer]') &&
+            shown.out.includes('chien') &&
+            !shown.out.includes('…') &&
+            /next\s+/.test(shown.out) &&
+            /fails\s+\d+/.test(shown.out),
+          shown.out + shown.err
+        );
+        check(
+          'show: a directory id, no id, two ids and an unknown id are errors that say why',
+          (await run(`show ${askDir}`)).err.includes('is a directory') &&
+            (await run('show')).err.includes('Usage: show') &&
+            (await run(`show ${askCard.id} x`)).err.includes('Usage: show') &&
+            (await run('show zzzz')).err.includes('There is no card with the id') &&
+            (await run('help show')).out.includes('every side whole'),
+          (await run('show zzzz')).err
+        );
         await due(60 * MIN);
         const before = await cardNow();
         const strayAsk = await ask(['/frobnicate', '/help', 'done']);
@@ -2401,14 +2456,14 @@ export class DebugService {
         );
 
         /**
-         * there is one mode: ask flip, /show, /know, /forgot and the mode of a line are gone
+         * there is one mode: ask flip, /show, /know and the mode of a line are gone (/forgot is back, as /nullify with the answer)
          */
         await logDue(60 * MIN);
         const noFlip = await run('ask flip LogDir');
-        const noShow = await logAsk(['/show', '/know', '/forgot', '/exit']);
+        const noShow = await logAsk(['/show', '/know', '/exit']);
         const askHelp = (await run('help ask')).out;
         check(
-          'no flip: ask takes only a path, /show, /know and /forgot are not commands of the mode',
+          'no flip: ask takes only a path, /show and /know are not commands of the mode',
           noFlip.err !== '' &&
             (await run('ask a b c')).err.includes('Usage: ask [path]') &&
             noShow.err.includes('No such command') &&

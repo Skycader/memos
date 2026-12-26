@@ -1,7 +1,7 @@
 import { CommandContext, TerminalCommand } from './command';
 import { ask, nullifyCommand, queue, stats, status } from './repeat';
 import { cd, ls } from './navigation';
-import { find } from './inspect';
+import { find, show } from './inspect';
 import { edit, mv, rm, rmdir } from './edit';
 
 /**
@@ -70,6 +70,12 @@ describe('Tab completion of targets', () => {
     expect(await tab(rm, '-')).toEqual(['-fr', '-r', '-rf']);
     expect(await tab(rm, 'F', ['-x'])).toEqual([]);
     expect(await tab(rm, 'F', ['-rf', 'French'])).toEqual([]);
+  });
+
+  it('show completes the id of a card, one word, never a directory', async () => {
+    expect(await tab(show, 'L')).toEqual(['Lzad', 'Lzbe']);
+    expect(await tab(show, 'F')).toEqual([]);
+    expect(await tab(show, 'L', ['Lzad'])).toEqual([]);
   });
 
   it('rmdir completes directories only, one word', async () => {

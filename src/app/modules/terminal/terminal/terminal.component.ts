@@ -120,6 +120,22 @@ export class TerminalComponent {
     return null;
   }
 
+  /**
+   * How many characters fit in a line of the screen: its width without the padding, over the width of one character
+   * of the font in use (the font is monospace). undefined when it can not be told (no screen yet)
+   */
+  private measureColumns(): number | undefined {
+    const element = this.screen?.nativeElement;
+    if (!element) return undefined;
+    const style = getComputedStyle(element);
+    const context = document.createElement('canvas').getContext('2d');
+    if (!context) return undefined;
+    context.font = `${style.fontSize} ${style.fontFamily}`;
+    const char = context.measureText('M'.repeat(20)).width / 20;
+    const room = element.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    return char > 0 && room > 0 ? Math.floor(room / char) : undefined;
+  }
+
   public ngAfterViewInit() {
     this.focus();
   }
@@ -206,6 +222,7 @@ export class TerminalComponent {
       while (this.queue.length > 0) {
         const next = this.queue.shift() as string;
         this.print('cmd', next, this.pathParts);
+        this.shell.columns = this.measureColumns();
         await this.shell.run(next, this.output);
       }
     } finally {
