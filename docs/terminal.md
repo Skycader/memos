@@ -238,13 +238,18 @@ there is no command to edit it, and `null` does not touch it. `laps`, `fails` an
 `all`: right, wrong, fail, accuracy, postponed, and how many answers were given after a tip (columns `period right wrong fail accuracy postponed tip`). An attempt is
 an answer (right, wrong or a start over); `accuracy = right / attempts`, and postponing is not an attempt. The last line
 counts the cards, the leeches and the cards put aside. Code: `repeat/stats.ts` (pure).
-**`stats -c` / `stats -calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure). Without `-d` it is the
-current month: a table `date day repeated right wrong fail accuracy postponed`, a row per day (empty days too, zeros as `-`)
-and a `total` row. `-d=MM.YYYY` picks another month; `-d=DD.MM.YYYY` is one day, as 24 bars by the hour (`█`, the busiest
-hour is the full bar) and a line `Repeated on <date>: N (...)`. **What is "repeated":** `right + wrong + fail`, the attempts
-of the log, as in `stats`; a card answered three times in a day counts three, postponing has its own column. The caption
-of every table says so. Days are local days. `-d` without `-c`, a date that does not exist (`13.2026`, `31.04.2026`), an
-unknown flag, two paths and `-d` twice are errors. The plain `stats` ends with a line that tells `stats -c` exists.
+**`stats -c` / `stats -calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure: it makes the lines, the command
+only parses the arguments and prints them). It draws **vertical ASCII histograms** (`█`): the X axis is the days of the month
+(`stats -c`, the default, or `-d=MM.YYYY`), the months of a year (`-y`, or `-d=YYYY`) or the hours of a day (`-t`, or
+`-d=DD.MM.YYYY`), the Y axis is how many were repeated. The scale follows the biggest bar: up to 10 it is a row per repeat, above it
+at most 10 rows in steps of 1, 2, 5, 10, 20, 50 ...; a bar with data is at least one block, an empty period is an empty plot (0..5),
+never a division by zero. A bar is 2 characters wide for days and hours, 3 for months (`Jan`); every day is labelled, the hours
+`00 03 06 09 12 15 18 21 23` (all 24 are counted). **What is "repeated":** `right + wrong + fail`, the attempts of the log, as in
+`stats`; a card answered three times in a day counts three; postponing is not in a bar, it is only counted apart in the total line
+under the chart (`Repeated in <period>: N (R right, W wrong, F fail, A% accuracy), P postponed`). The caption says so. Days are local
+days. `-d`, `-t` and `-y` without `-c`, `-t` with `-d` or `-y`, `-y` with a month or a day, a date that does not exist
+(`13.2026`, `31.04.2026`, a year before 1970), an unknown flag, two paths and `-d` twice are errors. There is no calendar grid, and no
+table of days any more. The plain `stats` ends with a line that tells `stats -c` exists.
 
 **`ls` and the icon.** The table of directories has the columns `id icon name sides` (`prio` when one has a priority). The
 icon is a column of its own and is always there: `-` when the directory has none (`mkdir German` makes it without an icon, `mkdir 🇩🇪 German` with one;

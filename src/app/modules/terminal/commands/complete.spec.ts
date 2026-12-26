@@ -124,7 +124,9 @@ describe('Tab completion of targets', () => {
   });
 
   it('stats completes the flags -c, -calendar, -d= and one path', async () => {
-    expect(await tab(stats, '-')).toEqual(['-c', '-calendar', '-d=']);
+    expect(await tab(stats, '-')).toEqual(['-c', '-calendar', '-d=', '-t', '-y']);
+    expect(await tab(stats, '-y')).toEqual(['-y']);
+    expect(await tab(stats, '-t')).toEqual(['-t']);
     expect(await tab(stats, '-ca')).toEqual(['-calendar']);
     expect(await tab(stats, 'F', ['-c'])).toEqual(['French']);
     expect(await tab(stats, 'F', ['-c', '-d=07.2026'])).toEqual(['French']);

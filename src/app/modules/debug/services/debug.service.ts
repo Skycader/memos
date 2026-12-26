@@ -2572,39 +2572,55 @@ export class DebugService {
         const asideAsk = await logAsk([]);
         const asideQueue = await run('queue LogDir');
         const asideFind = await run('find #leech');
-        /** stats -c: the calendar of the review log, a month as a table, a day as bars */
+        /** stats -c: the calendar of the review log as vertical bars: a month by days, a year by months, a day by hours */
         const calNow = new Date();
-        const calToday = `${String(calNow.getDate()).padStart(2, '0')}.${String(calNow.getMonth() + 1).padStart(2, '0')}.${calNow.getFullYear()}`;
-        const calMonth = `${String(calNow.getMonth() + 1).padStart(2, '0')}.${calNow.getFullYear()}`;
+        const calPad = (n: number) => String(n).padStart(2, '0');
+        const calToday = `${calPad(calNow.getDate())}.${calPad(calNow.getMonth() + 1)}.${calNow.getFullYear()}`;
+        const calMonth = `${calPad(calNow.getMonth() + 1)}.${calNow.getFullYear()}`;
+        const calYear = String(calNow.getFullYear());
+        /** the whole log of LogDir was written today, so the plain `today` row is the total of the month, the year and the day */
+        const calPlain = (await run('stats LogDir')).out.split('\n').find((line) => line.startsWith('today')) ?? '';
+        const [, tRight, tWrong, tFail, tAcc, tPost] = calPlain.split(/\s+/);
+        const tAll = Number(tRight) + Number(tWrong) + Number(tFail);
+        const totalOf = (name: string) =>
+          `${name}: ${tAll} (${tRight} right, ${tWrong} wrong, ${tFail} fail, ${tAcc} accuracy), ${tPost} postponed`;
         const calDefault = (await run('stats -c LogDir')).out;
         const calMonthOut = (await run(`stats -c -d=${calMonth} LogDir`)).out;
+        const calYearOut = (await run('stats -c -y LogDir')).out;
+        const calYearD = (await run(`stats -calendar -y -d=${calYear} LogDir`)).out;
+        const calTodayOut = (await run('stats -c -t LogDir')).out;
         const calDay = (await run(`stats -calendar -d=${calToday} LogDir`)).out;
-        const calTotal = calMonthOut.split('\n').find((line) => line.startsWith('total')) ?? '';
-        /** the whole log of LogDir was written today, so the plain `today` row is the total of the month and of the day */
-        const calToday1 = (await run('stats LogDir')).out.split('\n').find((line) => line.startsWith('today')) ?? '';
-        const [, tRight, tWrong, tFail, tAcc, tPost] = calToday1.split(/\s+/);
-        const tAll = Number(tRight) + Number(tWrong) + Number(tFail);
-        const dash = (value: string | number) => (Number(value) === 0 ? '-' : String(value));
-        const calCells = calTotal.split(/\s+/);
+        const plotRows = (text: string) => text.split('\n').filter((line) => / \|( |$)/.test(line));
+        const hasBars = (text: string) => text.includes('█');
         check(
-          'stats -c: this month by days, the caption says what is repeated, the same as -d=MM.YYYY',
+          'stats -c: this month as vertical bars by day (1..N), the caption says what is repeated, the same as -d=MM.YYYY',
           calDefault === calMonthOut &&
+            calDefault.includes('Repeats - ') &&
             calDefault.includes('repeated = right + wrong + fail') &&
-            /^date\s+day\s+repeated\s+right\s+wrong\s+fail\s+accuracy\s+postponed$/m.test(calDefault) &&
-            calDefault.split('\n').some((line) => line.startsWith(calToday)) &&
+            plotRows(calDefault).length >= 5 &&
+            hasBars(calDefault) &&
+            /^\s*0 \+-+$/m.test(calDefault) &&
+            /^\s+1\s+2\s+3\s+4\s/m.test(calDefault) &&
+            !/^date\s+day\s+repeated/m.test(calDefault) &&
             tAll > 0 &&
-            calCells.join(' ') ===
-              ['total', dash(tAll), dash(tRight), dash(tWrong), dash(tFail), tAcc, dash(tPost)].join(' '),
-          `${calTotal} / ${calToday1}`
+            calDefault.includes(totalOf(`Repeated in ${calNow.toLocaleString('en-US', { month: 'long' })} ${calYear}`)),
+          calDefault
         );
         check(
-          'stats -c -d=DD.MM.YYYY: a day as bars by the hour and the total of the day',
-          calDay.includes(calToday) &&
-            calDay.split('\n').filter((line) => /^\d\d:00 /.test(line)).length === 24 &&
-            calDay.includes('█') &&
-            calDay.includes(
-              `Repeated on ${calToday}: ${tAll} (${tRight} right, ${tWrong} wrong, ${tFail} fail, ${tAcc} accuracy), ${tPost} postponed`
-            ),
+          'stats -c -y: the year as vertical bars by month (Jan..Dec) with the total of the year; -d=YYYY is the same',
+          calYearOut === calYearD &&
+            hasBars(calYearOut) &&
+            /^\s+Jan\s+Feb\s+Mar\s+Apr\s+May\s+Jun\s+Jul\s+Aug\s+Sep\s+Oct\s+Nov\s+Dec$/m.test(calYearOut) &&
+            calYearOut.includes(totalOf(`Repeated in ${calYear}`)),
+          calYearOut
+        );
+        check(
+          'stats -c -t and -d=DD.MM.YYYY: today as 24 vertical bars by hour, labelled 00 03 ... 21 23, with the total of the day',
+          calTodayOut === calDay &&
+            hasBars(calDay) &&
+            /^\s+00\s+03\s+06\s+09\s+12\s+15\s+18\s+21\s+23$/m.test(calDay) &&
+            calDay.includes(calToday) &&
+            calDay.includes(totalOf(`Repeated on ${calToday}`)),
           calDay
         );
         const calBad = [
@@ -2613,19 +2629,33 @@ export class DebugService {
           (await run('stats -d=07.2026')).err,
           (await run('stats -c -d=xx')).err,
           (await run('stats -z')).err,
+          (await run('stats -c -t -d=22.03.2026')).err,
+          (await run('stats -t')).err,
+          (await run('stats -y')).err,
+          (await run('stats -c -y -d=07.2026')).err,
+          (await run('stats -c -t -y')).err,
+          (await run('stats -c -d=1969')).err,
         ];
         check(
-          'stats -c: a bad date, a date without -c and an unknown flag are errors that say why',
+          'stats -c: a bad date, -d/-t/-y without -c, -t with -d or -y, -y with a month are errors that say why',
           calBad[0].includes('month is from 01 to 12') &&
             calBad[1].includes('April 2026 has 30 days') &&
             calBad[2].includes('needs the calendar') &&
             calBad[3].includes('Bad date') &&
-            calBad[4].includes('Unknown option'),
+            calBad[4].includes('Unknown option') &&
+            calBad[5].includes('can not be used together') &&
+            calBad[6].includes('-t needs the calendar') &&
+            calBad[7].includes('-y needs the calendar') &&
+            calBad[8].includes('-y shows a year') &&
+            calBad[9].includes('can not be used together') &&
+            calBad[10].includes('year is from 1970'),
           calBad.join(' | ')
         );
         check(
           'stats: the plain stats ends with the hint that stats -c exists, the table is as before',
           logStats.includes('More: stats -c') &&
+            logStats.includes('stats -c -y') &&
+            logStats.includes('stats -c -t') &&
             logStats.includes('stats -c -d=DD.MM.YYYY') &&
             /^period\s+right\s+wrong/m.test(logStats),
           logStats

@@ -19,17 +19,7 @@ import { LEECH_TAG } from '../../repeat/meta';
 import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
 import { chooseAudit, isAuditWord, parseAudit } from '../../repeat/audit';
 import { percent, periods } from '../../repeat/stats';
-import {
-  CALENDAR_HINT,
-  currentMonth,
-  dayBars,
-  MONTH_HEAD,
-  monthCaption,
-  monthCells,
-  monthRows,
-  monthTotal,
-  parseStatsArgs,
-} from '../../repeat/calendar';
+import { CALENDAR_HINT, calendarChart, calendarView, parseStatsArgs } from '../../repeat/calendar';
 import { renderTable } from '../services/table';
 import { anyNames, pathNames, startingWith } from './targets';
 
@@ -453,29 +443,34 @@ export const ask: TerminalCommand = {
 export const stats: TerminalCommand = {
   name: 'stats',
   group: 'repeat',
-  usage: 'stats [-c|-calendar] [-d=MM.YYYY|-d=DD.MM.YYYY] [path]',
-  description: 'how the repetition went: today, 7 days, all the time; -c by days of a month',
+  usage: 'stats [-c|-calendar] [-y | -t | -d=YYYY|MM.YYYY|DD.MM.YYYY] [path]',
+  description: 'how the repetition went: today, 7 days, all the time; -c as bar charts',
   why:
     'Reads the review log (every answer, wrong answer and postponing of ask) and prints how many cards were ' +
     'answered right and wrong, the share of right answers, and how many were given after a tip. ' +
-    'With -c it is a calendar: a table of the days of a month, or the bars of one day. ' +
+    'With -c it is a calendar of vertical bar charts: the days of a month, the months of a year or the hours of a day. ' +
     'Only reads: nothing is changed.',
   examples: [
     'stats  # the cards of this directory and of the ones below it',
     'stats French  # only French',
     'stats /  # everything',
-    'stats -c  # this month, a row per day',
+    'stats -c  # this month: a bar per day',
     'stats -calendar French  # the same, only French',
-    'stats -c -d=07.2026  # July 2026',
-    'stats -c -d=22.03.2026  # one day, 22 March 2026: bars by the hour and the total',
+    'stats -c -d=07.2026  # July 2026, a bar per day',
+    'stats -c -y  # this year: a bar per month',
+    'stats -c -y -d=2025  # the year 2025 (stats -c -d=2025 does the same)',
+    'stats -c -t  # today: a bar per hour',
+    'stats -c -d=22.03.2026  # 22 March 2026: a bar per hour',
   ],
   notes: [
     'An attempt is an answer: right (also /same), wrong or a start over (/nullify); postponing is not an attempt',
     'accuracy = right / all attempts; a card answered right after two wrong answers is 1 right and 2 wrong',
     'today is since midnight, 7 days is today and the six days before it',
     'It also says how many cards are leeches (put aside after 8 start-overs)',
-    '-c (or -calendar) is the calendar; the days are local days. repeated = right + wrong + fail: the answers of the review log, a card answered three times counts three; postponing has its own column and is not repeated',
-    '-d=MM.YYYY is a month (a table, a row per day, empty days too, and a total); -d=DD.MM.YYYY is a day (bars by the hour and the total); without -d it is the current month. -d needs -c; a date that does not exist (13.2026, 31.04.2026) is an error',
+    '-c (or -calendar) draws vertical bars: X is the day, the month or the hour, Y is how many were repeated, scaled to the biggest bar in steps of 1, 2, 5, 10, 20, 50 ...; a day with data is at least one block high',
+    'repeated = right + wrong + fail: the answers of the review log, a card answered three times counts three; postponing is not repeated, it is only counted apart in the total line under the chart',
+    'Without a date -c is the current month; -y is the current year; -t is today; -d=MM.YYYY is a month, -d=YYYY (or -y -d=YYYY) a year, -d=DD.MM.YYYY a day. The days are local days',
+    '-d, -y and -t need -c; -t can not be used with -d or -y; -y takes only a year in -d; a date that does not exist (13.2026, 31.04.2026) is an error',
     'The path is the same as in the plain stats: the cards under it, the current directory by default',
   ],
   async run(args, ctx) {
@@ -488,20 +483,7 @@ export const stats: TerminalCommand = {
     const now = Date.now();
 
     if (parsed.calendar) {
-      const date = parsed.date ?? currentMonth(now);
-      if (date.kind === 'day') {
-        ctx.out(dayBars(log, date.year, date.month, date.day).join('\n'));
-        return;
-      }
-      const rows = monthRows(log, date.year, date.month);
-      const table = renderTable(
-        MONTH_HEAD,
-        [...rows.map(monthCells), monthCells(monthTotal(rows))],
-        ['l', 'l', 'r', 'r', 'r', 'r', 'r', 'r']
-      );
-      /** the rule of the table is the line before the rows: the total stands after its own rule */
-      const total = table.pop() as string;
-      ctx.out([monthCaption(date.year, date.month), '', ...table, '─'.repeat(total.length), total].join('\n'));
+      ctx.out(calendarChart(log, calendarView(parsed, now)).join('\n'));
       return;
     }
 
@@ -532,8 +514,8 @@ export const stats: TerminalCommand = {
     );
   },
   async complete(partial, ctx, before = []) {
-    /** the month of -d= is typed by the user: only the flags and the one path are offered */
-    if (partial.startsWith('-')) return startingWith(['-c', '-calendar', '-d='], partial);
+    /** the date of -d= is typed by the user: only the flags and the one path are offered */
+    if (partial.startsWith('-')) return startingWith(['-c', '-calendar', '-y', '-t', '-d='], partial);
     if (before.at(-1) === '-d') return [];
     /** one path at most: a path that is already typed is not offered twice */
     const typedPath = before.some((word) => !word.startsWith('-'));

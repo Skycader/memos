@@ -48,9 +48,11 @@ context: |
   `rm -rf <title or id>` (also -fr, -r) is exactly `rmdir` (one shared function in commands/edit.ts);
   plain `rm <id>` removes a card only, and a flag never removes a card.
   `ls` shows the icon of a directory in a column of its own (`id icon name sides`), `-` when it has none.
-  `stats -c|-calendar [-d=MM.YYYY|-d=DD.MM.YYYY] [path]` is the calendar of the review log (repeat/calendar.ts):
-  repeated = right + wrong + fail (the attempts of stats, postponing is apart), month as a table by days,
-  day as bars by the hour; the plain stats prints a hint about it. Tab: complete(partial, ctx, before) gets the
+  `stats -c|-calendar [-y | -t | -d=YYYY|MM.YYYY|DD.MM.YYYY] [path]` is the calendar of the review log
+  (repeat/calendar.ts) as VERTICAL ASCII HISTOGRAMS, no cal-like grid and no day table: a month by days (default), -y a year by
+  months, -t / -d=DD.MM.YYYY a day by the hour. repeated = right + wrong + fail (the attempts of stats; postponing is not in a
+  bar, only counted apart in the total line). Y axis auto-scaled in steps 1, 2, 5, 10, 20, 50 (at most 10 rows); -d/-t/-y need -c,
+  -t excludes -d and -y, -y takes only -d=YYYY. The plain stats prints a hint about it. Tab: complete(partial, ctx, before) gets the
   words typed before the last one; commands/targets.ts has the helpers (cards where a card is taken,
   directories where a directory is, both only for edit, null and the first word of mv).
   `mkdir [icon] <title> [sides...]`: the first word is the icon only when it is exactly one emoji (core/models/title.ts,
