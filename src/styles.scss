@@ -29,11 +29,18 @@
   font-style: normal;
   font-display: swap;
 }
+/* Twemoji (Mozilla, COLR/CPAL): bundled emoji fallback so emoji look the same across systems.
+   CC BY 4.0 for the graphics (https://github.com/mozilla/twemoji-colr). Loaded on demand. */
+@font-face {
+  font-family: "Twemoji";
+  src: url("/assets/fonts/twemoji.ttf") format("truetype");
+  font-display: swap;
+}
 :root {
-  --font: monospace;
+  --font: monospace, "Twemoji", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
 }
 :root[data-font="JetBrainsMono"] {
-  --font: "JetBrains Mono", monospace;
+  --font: "JetBrains Mono", monospace, "Twemoji", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji";
 }
 
 html,
