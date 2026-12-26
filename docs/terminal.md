@@ -24,7 +24,10 @@ Now the state is kept apart and the text is only drawn:
    `command.run(args, ctx)`.
 3. The command prints with `ctx.out` / `ctx.err`. Throwing an error is the same as `ctx.err`.
    `Shell` never throws.
-4. The view draws what came to `output`. Errors are shown red with `(!)`.
+4. The view draws what came to `output`. An error is one dark red chip with a white `!` sign (`src/assets/svg/warning.svg`, taken from perk-tree and redrawn: white by default,
+   painted with `color`, the mark made of paths so it is centred in its square, copied into the template) and the reason inside it (`.chip-error`, no word
+   "Error"; the chip wraps long reasons). `mkdir` and `touch` answer with the chips `📁 directory added` / `🗃 card added`
+   and `🏷 <id>` (`CoreService.mkdir` and `touch` give the id back).
 
 Because commands write to an `Output` instead of to the screen, the same code runs in tests
 (`ShellService.capture`) and can run in any other view.
@@ -149,7 +152,7 @@ la maison
 
 ### Listing (`ls`)
 
-`ls [d|c|dc] [full|-f] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]` prints **tables** (`terminal/services/table.ts`, `listing.ts`): a block `* Directories` and a block
+`ls [d|c|dc] [full|-f] [-r] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]` prints **tables** (`terminal/services/table.ts`, `listing.ts`): a block `* Directories` and a block
 `* Cards`, a table is left out when it has nothing in it. Columns are aligned by the width a monospace font gives them
 (an emoji takes two cells), a long cell is cut with `…`; there are no vertical bars, the box characters of a font leave gaps.
 
@@ -174,9 +177,10 @@ aB3x  Un chat   A cat        due
   It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter, `full`, `-all`, `-s` and the size.
 - **The directories are always all of them**, with no limit. **The cards are cut**: a page is 10 cards by default; `ls 2`
   is cards 11 to 20, `ls 2:100` skips 100 and shows 100 (`page:size`). A page that does not exist is an error.
-- **Scope.** In the root `/` the cards of the **whole tree** are listed (the table has the cards of every directory);
-  in any other directory only the cards that lie directly in it. The directories in the table are the direct children
-  either way. The columns of the table do not change.
+- **Scope.** `ls` lists only the cards that lie **directly** in the directory. The root `/` has no cards (they are not allowed
+  there), so `ls` in `/` prints directories only. **`ls -r`** (`-recursive`) lists the cards of the **whole tree** under the
+  directory (`listScope(..., recursive)`); the sides of such a table are `Side 1`, `Side 2` ..., the directories below may name
+  them differently. The directories in the table are the direct children either way.
 - **`-s <criterion[:asc|:desc]>`** sorts the cards **before** they are cut, so a page is a piece of the sorted list.
   A bare `-s` is an error. Equal cards go by id.
 

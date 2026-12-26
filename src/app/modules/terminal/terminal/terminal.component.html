@@ -97,12 +97,13 @@
         class="chip"
         [class.chip-ok]="chip.kind === 'ok'"
         [class.chip-err]="chip.kind === 'err'"
+        [class.chip-error]="chip.kind === 'error'"
         [class.chip-warn]="chip.kind === 'warn'"
         [class.chip-dim]="chip.kind === 'dim'"
         [class.chip-time]="chip.kind === 'time'"
       >
         <svg
-          *ngIf="chip.icon ?? (chip.kind === 'time' ? 'clock' : '') as icon"
+          *ngIf="(chip.icon === 'warning' ? '' : (chip.icon ?? (chip.kind === 'time' ? 'clock' : ''))) as icon"
           viewBox="0 0 16 16"
           width="11"
           height="11"
@@ -124,7 +125,25 @@
           <path *ngSwitchCase="'move'" d="M3 8h10M9 4l4 4-4 4" />
           <path *ngSwitchCase="'left'" d="M3 4h10M3 8h10M3 12h6" />
         </svg>
-        {{ chip.text }}
+        <!-- the exclamation sign: src/assets/svg/warning.svg (from perk-tree, redrawn white and centred; paint it with
+             `color` on .icon-warning). The mark is drawn with paths, not text, so no font can move it -->
+        <svg
+          *ngIf="chip.icon === 'warning'"
+          class="icon-warning"
+          xmlns="http://www.w3.org/2000/svg"
+          width="14"
+          height="14"
+          viewBox="0 0 14 14"
+          fill="none"
+          stroke="currentColor"
+          stroke-linecap="round"
+          aria-hidden="true"
+        >
+          <rect x="1" y="1" width="12" height="12" rx="3" ry="3" fill="currentColor" fill-opacity="0.14" stroke-width="1.2" />
+          <path d="M7 3.7v3.9" stroke-width="1.5" />
+          <circle cx="7" cy="10.4" r="0.8" fill="currentColor" stroke="none" />
+        </svg>
+        <span class="chip-text">{{ chip.text }}</span>
       </span>
     </div>
     <!-- a command that was run: the prompt as it was, with the path of that moment, and the command -->

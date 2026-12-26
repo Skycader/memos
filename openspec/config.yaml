@@ -47,6 +47,9 @@ context: |
   merging into an existing directory keeps its born. Not shown in ls/find, not in `edit`.
   `rm -rf <title or id>` (also -fr, -r) is exactly `rmdir` (one shared function in commands/edit.ts);
   plain `rm <id>` removes a card only, and a flag never removes a card.
+  `ls` lists only the cards that lie in the directory (the root has none); `ls -r` / `-recursive` lists the cards of the whole
+  tree under it (sides named Side 1, 2 ...), cut to a page. mkdir and touch answer with chips (📁 directory added / 🗃 card added,
+  🏷 id); an error is one dark red chip: a white ! sign (src/assets/svg/warning.svg, from perk-tree, white by default, `color` paints it) and the reason in it.
   `ls` shows the icon of a directory in a column of its own (`id icon name sides`), `-` when it has none.
   `status [path]` is a read-only dashboard (repeat/status.ts, pure): due / total, next (due now or in dd:hh:mm), today reviewed
   = right/same + fail (wrong is NOT shown or counted, postpone is apart), integrity = (totalPower - atRisk) / totalPower with

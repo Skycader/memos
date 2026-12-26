@@ -47,12 +47,13 @@ export const pwd: TerminalCommand = {
   },
 };
 
-const LS_USAGE = 'Usage: ls [d|c|dc] [full|-f] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]';
+const LS_USAGE = 'Usage: ls [d|c|dc] [full|-f] [-r] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]';
 
 /**
  * What ls was asked for. In any order:
  * · d or -d: directories, c or -c: cards, dc or -dc: both; nothing given means both
  * · f, -f, full or -full: the full table of cards, with the meta fields and the counters
+ * · -r or -recursive: the cards of the whole tree under the directory, not only the ones that lie in it
  * · -all: no limit of cards, in the order of the queue unless `-s` says another
  * · -s <criterion[:asc|:desc]>: the order of the cards (see ls-sort.ts); a bare -s is an error
  * · page or page:size: the piece of the sorted cards to show (the first page, 10 cards, by default)
@@ -62,6 +63,7 @@ export function lsOptions(args: string[]) {
   let cards = false;
   let full = false;
   let all = false;
+  let recursive = false;
   let page: number | undefined;
   let size: number | undefined;
   let sort: LsSort | undefined;
@@ -81,6 +83,10 @@ export function lsOptions(args: string[]) {
     }
     if (arg.toLowerCase() === '-all') {
       all = true;
+      continue;
+    }
+    if (['-r', '-recursive'].includes(arg.toLowerCase())) {
+      recursive = true;
       continue;
     }
     if (arg === '-s') {
@@ -104,6 +110,7 @@ export function lsOptions(args: string[]) {
     cards,
     full,
     all,
+    recursive,
     /** -all brings the order of the queue, unless another one is asked for */
     sort: sort ?? (all ? ({ key: 'queue', desc: true } as LsSort) : undefined),
     page: page ?? 1,
@@ -121,7 +128,7 @@ function sortWord(sort: LsSort): string {
 export const ls: TerminalCommand = {
   name: 'ls',
   group: 'navigation',
-  usage: 'ls [d|c|dc] [full|-f] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]',
+  usage: 'ls [d|c|dc] [full|-f] [-r] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]',
   description: 'list directories and cards here, as tables, sorted if you want',
   why:
     'Shows what is in the current directory as two tables: directories and cards, with their ids ' +
@@ -131,6 +138,8 @@ export const ls: TerminalCommand = {
     'ls  # all directories and the first 10 cards',
     'ls d  # only directories (ls -d works too)',
     'ls c  # only cards (ls -c works too)',
+    'ls -r  # the cards of this directory and of all the ones below it, cut to a page (ls -recursive works too)',
+    'ls -r -s rotten  # the same, the most rotten first',
     'ls full  # cards with priority, max, coef, laps, fails, rew, best, tags and tip (ls f too)',
     'ls -s rotten  # the most rotten cards first (ls -s r)',
     'ls -s i:asc  # the shortest rest first',
@@ -146,17 +155,19 @@ export const ls: TerminalCommand = {
     'The default directions are rotten, interval and last-repeat from the biggest, repeat-in from the smallest; :asc and :desc change them (not for queue); equal cards go by id',
     'rotten is not the need of ask: it is not divided by coef, so 6 h late with a rest of 24 h is 25%',
     '-all takes the limit off and sorts as queue, unless -s says another order; -s alone with nothing after it is an error',
-    'In the root / the cards of the whole tree are listed; in any other directory only the cards that lie in it',
+    'ls lists only the cards that lie directly in this directory. The root / has no cards (they are not allowed there), so ls in / shows directories only',
+    '-r (-recursive) lists the cards of the whole tree under the directory: in Languages with French, German and Italian it shows the cards of all three, cut to a page like any listing (-s sorts them, -all takes the limit off in the order of the queue)',
+    'With -r the sides are called Side 1, Side 2 ...: the directories below may name them differently',
     'Directories: id, icon (a column of its own; - when the directory has none: mkdir makes it without, give one with edit <title> icon:🌎), name, sides, and prio when one of them has a priority',
     'Cards: id, one column per side (a question only side starts with ?), next (due, or in dd:hh:mm)',
     'Full cards add: rest (the planned wait, dd:hh:mm), prio, max (the longest rest allowed), coef (own growth), laps (right answers), fails (rests lost down to zero), rew (early repeats of ask r), best (the longest rest it ever had), tags and tip; - is a field that is not set',
     'Without full, prio shows only when a card on the page has a priority',
   ],
   async run(args, ctx) {
-    const { dirs, cards, full, all, sort, page, size, whole } = lsOptions(args);
+    const { dirs, cards, full, all, recursive, sort, page, size, whole } = lsOptions(args);
     const here = ctx.terminal.getCDI();
     const now = Date.now();
-    const scope = await ctx.core.listScope(here, { dirs, cards }, here === '/');
+    const scope = await ctx.core.listScope(here, { dirs, cards }, recursive);
 
     /** sorted first, cut after */
     const sorted = sort
@@ -172,13 +183,14 @@ export const ls: TerminalCommand = {
     if (shown.length > 0) {
       if (lines.length > 0) lines.push('');
       const owner = await ctx.core.dir(here);
-      lines.push(...cardTable(shown, owner?.fields ?? [], now, full));
+      lines.push(...cardTable(shown, recursive ? [] : (owner?.fields ?? []), now, full));
     }
     if (!whole && pages > 1) {
       /** the hint repeats the listing, so the next page is of the same one */
       const filter =
         (dirs && !cards ? 'd ' : cards && !dirs ? 'c ' : '') +
         (full ? 'full ' : '') +
+        (recursive ? '-r ' : '') +
         (all ? '-all ' : '') +
         (sort && !(all && sort.key === 'queue') ? `-s ${sortWord(sort)} ` : '');
       const more = size === LS_PAGE_SIZE ? `${page + 1}` : `${page + 1}:${size}`;
@@ -189,7 +201,7 @@ export const ls: TerminalCommand = {
     if (lines.length > 0) ctx.out(lines.join('\n'));
   },
   async complete(partial, _ctx, before = []) {
-    const words = ['d', 'c', 'dc', 'full', '-d', '-c', '-f', '-all', '-s'];
+    const words = ['d', 'c', 'dc', 'full', '-d', '-c', '-f', '-r', '-recursive', '-all', '-s'];
     /** after `-s` the criteria are offered, with the directions; ls takes no directory */
     const criteria = SORT_WORDS.flatMap((name) => [name, `${name}:asc`, `${name}:desc`]);
     return startingWith(before.at(-1) === '-s' ? criteria : words, partial);

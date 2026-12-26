@@ -159,7 +159,10 @@ export class TerminalComponent {
       this.lines.push({ kind: 'chips', text: items.map((item) => item.text).join(' '), chips: items });
       this.scrollDown();
     },
-    err: (text) => this.print('err', '(!) ' + text),
+    /** a failure is one chip: the warning sign and the reason, light on a dark red ground */
+    err: (text) => {
+      this.output.chips?.([{ text, kind: 'error', icon: 'warning' }]);
+    },
     clear: () => (this.lines = []),
   };
 

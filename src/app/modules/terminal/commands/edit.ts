@@ -32,7 +32,11 @@ export const mkdir: TerminalCommand = {
     const icon = args[0] !== undefined && isIcon(args[0]) ? args[0] : '';
     const [title, ...sides] = icon ? args.slice(1) : args;
     if (!title) throw new Error('Usage: mkdir [icon] <title> [sides...]  (mkdir 🇩🇪 German Original Translation)');
-    await ctx.core.mkdir(ctx.terminal.getCDI(), icon, title, sides);
+    const id = await ctx.core.mkdir(ctx.terminal.getCDI(), icon, title, sides);
+    ctx.chips([
+      { text: '📁 directory added', kind: 'ok' },
+      { text: `🏷 ${id}`, kind: 'ok' },
+    ]);
   },
 };
 
@@ -65,7 +69,11 @@ export const touch: TerminalCommand = {
     if (owner === '/')
       throw new Error('Cards can not be created in root (/): cd into a directory first');
     const { sides, questionOnly } = parseSides(args);
-    await ctx.core.touch(sides, owner, questionOnly);
+    const id = await ctx.core.touch(sides, owner, questionOnly);
+    ctx.chips([
+      { text: '🗃 card added', kind: 'ok' },
+      { text: `🏷 ${id}`, kind: 'ok' },
+    ]);
   },
 };
 

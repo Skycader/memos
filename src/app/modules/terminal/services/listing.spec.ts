@@ -25,13 +25,20 @@ describe('listing', () => {
   });
 
   describe('lsOptions', () => {
-    const base = { dirs: true, cards: true, full: false, all: false, sort: undefined, page: 1, size: 10, whole: false };
+    const base = { dirs: true, cards: true, full: false, all: false, recursive: false, sort: undefined, page: 1, size: 10, whole: false };
 
     it('reads kinds, the page and full in any order; 10 cards a page by default', () => {
       expect(lsOptions([])).toEqual(base);
       expect(lsOptions(['c', 'f', '2'])).toEqual({ ...base, dirs: false, full: true, page: 2 });
       expect(lsOptions(['3', '-full', '-d'])).toEqual({ ...base, cards: false, full: true, page: 3 });
       expect(lsOptions(['FULL']).full).toBeTrue();
+    });
+
+    it('-r and -recursive ask for the cards of the whole tree; the default is only the direct ones', () => {
+      expect(lsOptions([]).recursive).toBeFalse();
+      expect(lsOptions(['-r']).recursive).toBeTrue();
+      expect(lsOptions(['c', '-recursive', '2']).recursive).toBeTrue();
+      expect(lsOptions(['-R', '-all'])).toEqual(jasmine.objectContaining({ recursive: true, all: true }));
     });
 
     it('-s takes a criterion with its direction, in any place', () => {

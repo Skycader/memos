@@ -433,14 +433,24 @@ export class DebugService {
 
         await run('cd /');
         const made = await run(`mkdir ${TEST_TITLE} Front Back`);
-        check('terminal: mkdir prints nothing on success', made.out === '' && made.err === '', JSON.stringify(made));
         root4 = (await this.core.lsdir('/', 0)).find((dir) => dir.title === TEST_TITLE)?.id ?? '';
+        check(
+          'terminal: mkdir says directory added and the id of the new directory (chips)',
+          made.out === `📁 directory added 🏷 ${root4}` && made.err === '',
+          JSON.stringify(made)
+        );
 
         await run(`cd ${TEST_TITLE}`);
         await run('mkdir `Sub Dir` Q A');
 
         /** ls: directories and cards together, or only one kind */
-        await run('touch top side');
+        const touched = await run('touch top side');
+        const touchedId = (await this.core.cardsUnder(root4)).find(({ card }) => card.contents[0] === 'top')?.card.id ?? '';
+        check(
+          'terminal: touch says card added and the id of the new card (chips)',
+          touchedId !== '' && touched.out === `🗃 card added 🏷 ${touchedId}` && touched.err === '',
+          JSON.stringify(touched)
+        );
         const lsAll = (await run('ls')).out;
         const lsDirs = (await run('ls d')).out;
         const lsCards = (await run('ls c')).out;
@@ -642,15 +652,23 @@ export class DebugService {
         );
         await run('cd ..');
 
-        /** the cards of the whole tree at /, only the direct ones elsewhere */
+        /** the root has no cards; ls lists only the cards that lie in the directory, ls -r the whole tree under it */
         await run('cd /');
         const rootList = (await run('ls c -all')).out;
+        const rootTree = (await run('ls c -all -r')).out;
         await run('cd /' + TEST_TITLE);
         const nestedList = (await run('ls c -all')).out;
+        const nestedTree = (await run('ls c -all -r')).out;
+        const nestedLong = (await run('ls c -all -recursive')).out;
         check(
-          'ls at /: the cards of the whole tree; in a nested directory only its own cards',
-          sIds.every((id) => idsOf(rootList).includes(id)) && sIds.every((id) => !idsOf(nestedList).includes(id)),
-          `${idsOf(rootList).length} at /, ${idsOf(nestedList).length} here`
+          'ls: no cards at /, only the direct ones in a directory; ls -r lists the cards of the whole tree under it',
+          idsOf(rootList).length === 0 &&
+            !rootList.includes('Cards') &&
+            sIds.every((id) => idsOf(rootTree).includes(id)) &&
+            sIds.every((id) => !idsOf(nestedList).includes(id)) &&
+            sIds.every((id) => idsOf(nestedTree).includes(id)) &&
+            nestedLong === nestedTree,
+          `${idsOf(rootList).length} at /, ${idsOf(rootTree).length} at / with -r, ${idsOf(nestedList).length} here, ${idsOf(nestedTree).length} here with -r`
         );
         await run('cd /' + TEST_TITLE);
         await run('rmdir SortDir');

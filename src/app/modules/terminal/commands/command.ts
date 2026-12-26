@@ -21,8 +21,10 @@ import { TerminalService } from '../services/terminal.service';
  */
 export interface Chip {
   text: string;
-  kind: 'ok' | 'err' | 'warn' | 'dim' | 'time' | 'plain';
-  icon?: 'check' | 'cross' | 'clock' | 'move' | 'left';
+  /** `error` is a filled dark red chip with a light warning sign, the reason of a failed command is its text */
+  kind: 'ok' | 'err' | 'error' | 'warn' | 'dim' | 'time' | 'plain';
+  /** `warning` is the exclamation sign of perk-tree (assets/icons/markdown/warning.svg), drawn with its own colours */
+  icon?: 'check' | 'cross' | 'clock' | 'move' | 'left' | 'warning';
 }
 
 /**

@@ -102,7 +102,7 @@ export class CoreService {
    * @param questionOnly positions (from 0) of the sides that are only shown when studying and
    * never typed in: pictures, sounds, long texts with a gap to fill. Kept on the card as spec.qfields
    */
-  public async touch(contents: string[], owner: string, questionOnly: number[] = []) {
+  public async touch(contents: string[], owner: string, questionOnly: number[] = []): Promise<string | undefined> {
     /**
      * Assuming id constists of [A-Za-z] and [0-9], which makes 26*2+10 = 62 options for first symbol
      * and 62^2 for 2 length id (3844 both cards and dirs), and 62^3 makes over 238 000 possible cards,
@@ -139,6 +139,7 @@ export class CoreService {
     if (questionOnly.length > 0) spec.qfields = [...new Set(questionOnly)].sort((a, b) => a - b);
     const id = await this.freeId('card');
     await this.db.add.card(id, owner, contents, now, now, spec);
+    return id;
   }
 
   /**

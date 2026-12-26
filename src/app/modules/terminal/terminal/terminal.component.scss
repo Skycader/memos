@@ -135,10 +135,12 @@
     background: transparent;
   }
 
+  /* a little air under and over: a colour emoji is taller than a letter and touched the lower edge */
   .chips-row .chip {
     display: inline-flex;
     align-items: center;
     gap: 4px;
+    padding: 2px 8px 3px;
   }
 
   .chip-warn {
@@ -156,6 +158,30 @@
     border-color: var(--err);
     color: var(--err);
     background: transparent;
+  }
+
+  /* an error: a dark red chip with a white sign and the reason in light text (red on red was lost). The reason can be
+     long, so this chip wraps and keeps its line breaks, and its text can be selected */
+  .chip-error {
+    border-color: #c0494f;
+    background: #7a1f24;
+    color: #ffe3e3;
+    white-space: pre-wrap;
+    border-radius: 12px;
+    user-select: text;
+    max-width: 100%;
+  }
+
+  /* the sign sits at the middle of the first line of the reason (also when the reason wraps); it is white, `color` paints it */
+  .chip-error svg {
+    flex-shrink: 0;
+    align-self: flex-start;
+    margin-top: calc((1.35em - 14px) / 2);
+  }
+
+  .icon-warning {
+    color: #ffffff;
+    display: block;
   }
 
   .chip-time {
