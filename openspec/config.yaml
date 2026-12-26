@@ -59,6 +59,9 @@ context: |
   `font [<name>] [--text=<name>] [--emoji=<name>]`: two fonts, text (default, JetBrainsMono) and emoji
   (NotoColorEmoji = the bundled assets/fonts/NotoColorEmoji.N.woff2, 11 files of 2 MB cut by unicode-range, OFL, the default; system); a bare name changes
   the text only. Twemoji was dropped by the owner. CSS: --font-text, --font-emoji, data-font, data-emoji.
+  The prompt draws the path as chips: `╭─axl@memos / (🌎 Languages) / (🇩🇪 German)`, a round faint gray chip per directory with
+  its icon (terminal/services/prompt.ts, pathParts); the text is selectable; a run line keeps the path of its moment;
+  pwd stays plain text without icons.
   Documentation trigger: after any change of behaviour, commands, fields, formats, flags or limits,
   follow the checklist in .claude/CLAUDE.md (docs/MEMOS.md first; a data field or CSV change also
   needs docs/exchange.md and this file).

@@ -123,8 +123,14 @@ overdue first, one at a time. It works like a confirmation: while it runs, every
 answer or a `/command` of the mode, not a command of the shell, and it is kept out of the history.
 `ShellService.card` holds the card on the screen; a command shows one with `ctx.prompt(card)`.
 
+**The path in the prompt.** `╭─axl@memos / (🌎 Languages) / (🇩🇪 German)`: a chip per directory with its icon and title, `/` between them
+(the brackets only mark the chips here: they are round pills in a faint gray, `.chip-dir`). The parts come from `services/prompt.ts`
+(`pathParts`, pure) and are made anew on every look. The chip text is selectable (`user-select: text`), and the spaces are real text, so a
+copy gives `axl@memos / 🌎 Languages / 🇩🇪 German`. A line that was run keeps the path of its moment (`Line.path`); the old
+`promptTop`/`promptHost` strings are gone. A directory with no icon is a chip with the title only. `pwd` is plain text, with no icons.
+
 ```
-╭─axl@memos /Demo/French
+╭─axl@memos / (🧪 Demo) / (🇫🇷 French)
 [ Original ] [ 🇫🇷 French ]
 la maison
 [ 22% ] [ 00:13:22 ] [ /help ]

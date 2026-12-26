@@ -1,6 +1,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormsModule } from '@angular/forms';
 
+import { Directory } from '../../database/services/db';
+import { ShellService } from '../services/shell.service';
 import { TerminalComponent } from './terminal.component';
 
 describe('TerminalComponent', () => {
@@ -19,5 +21,51 @@ describe('TerminalComponent', () => {
 
   it('should create', () => {
     expect(component).toBeTruthy();
+  });
+
+  describe('the path in the prompt', () => {
+    const dir = (id: string, icon: string, title: string): Directory => ({ id, owner: '/', icon, title, fields: [] });
+    const chips = () =>
+      Array.from(fixture.nativeElement.querySelectorAll('.prompt .chip-dir') as NodeListOf<HTMLElement>).map((chip) =>
+        chip.textContent?.trim()
+      );
+    const topText = () =>
+      ((fixture.nativeElement.querySelector('.prompt .prompt-top') as HTMLElement).textContent as string)
+        .replace(/\s+/g, ' ')
+        .trim();
+
+    afterEach(() => TestBed.inject(ShellService).terminal.setPath([]));
+
+    it('the root has no chips: only the corner, who and /', () => {
+      expect(chips()).toEqual([]);
+      expect(topText()).toBe('╭─axl@memos /');
+    });
+
+    it('every directory is a chip with its icon, between slashes', () => {
+      TestBed.inject(ShellService).terminal.setPath([dir('a1', '🌎', 'Languages'), dir('b2', '🇩🇪', 'German')]);
+      fixture.detectChanges();
+      expect(chips()).toEqual(['🌎 Languages', '🇩🇪 German']);
+      expect(topText()).toBe('╭─axl@memos / 🌎 Languages / 🇩🇪 German');
+    });
+
+    it('a directory without an icon is a chip with its title only', () => {
+      TestBed.inject(ShellService).terminal.setPath([dir('a1', '', 'Plain')]);
+      fixture.detectChanges();
+      expect(chips()).toEqual(['Plain']);
+    });
+
+    it('a command that was run keeps the path it was run in, and the chips are text that can be selected', async () => {
+      const shell = TestBed.inject(ShellService);
+      shell.terminal.setPath([dir('a1', '🌎', 'Languages')]);
+      component.input = 'help';
+      await component.submit();
+      shell.terminal.setPath([]);
+      fixture.detectChanges();
+      const old = fixture.nativeElement.querySelector('.cmd .chip-dir') as HTMLElement;
+      expect(old.textContent?.trim()).toBe('🌎 Languages');
+      expect(getComputedStyle(old).userSelect).toBe('text');
+      expect((fixture.nativeElement.querySelector('.cmd') as HTMLElement).textContent).toContain('╰─$ help');
+      expect(chips()).toEqual([]);
+    });
   });
 });

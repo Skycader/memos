@@ -1,15 +1,17 @@
 import { Component, ElementRef, HostListener, ViewChild } from '@angular/core';
 import { progressOf } from '../../repeat/schedule';
 import { CardView, Chip, Output, Question } from '../commands/command';
+import { PathPart, pathParts } from '../services/prompt';
 import { ShellService } from '../services/shell.service';
 
 interface Line {
+  /** `cmd`: text is the command that was typed, without the prompt */
   kind: 'cmd' | 'out' | 'err' | 'ask' | 'card' | 'chips';
   text: string;
   /** an answered question, drawn as the prompt it was asked with */
   question?: Question;
-  /** who and where the question was asked, the first line of its frame */
-  host?: string;
+  /** where the question or the command was asked: the path of that moment, drawn as chips */
+  path?: PathPart[];
   /** an answered card of the repetition mode, drawn as it was shown */
   card?: CardView;
   /** how much of the right answer was typed when it was answered, the bar of the age chip */
@@ -39,6 +41,8 @@ export class TerminalComponent {
    * · input   - what is being typed right now
    * · history - commands entered before, for ↑ and ↓
    */
+  /** who is at the prompt (the corner and the name of the host stay as they were) */
+  public readonly who = 'axl@memos';
   public lines: Line[] = [];
   public input = '';
   public busy = false;
@@ -71,16 +75,13 @@ export class TerminalComponent {
 
   /**
    * looks like
-   * ╭─axl@memos /
+   * ╭─axl@memos / (🌎 Languages) / (🇩🇪 German)
    * ╰─$
+   * the path is a chip per directory with its icon; the parts are made anew on every look,
+   * so the prompt never shows a directory that was renamed or removed
    */
-  public get promptTop(): string {
-    return '╭─' + this.promptHost;
-  }
-
-  /** the prompt without its corner: a question draws its own frame */
-  public get promptHost(): string {
-    return 'axl@memos ' + this.shell.terminal.pwd();
+  public get pathParts(): PathPart[] {
+    return pathParts(this.shell.terminal.getPath());
   }
 
   /** a question of a command is waiting: the prompt turns into the confirmation */
@@ -162,8 +163,8 @@ export class TerminalComponent {
     clear: () => (this.lines = []),
   };
 
-  private print(kind: Line['kind'], text: string) {
-    this.lines.push({ kind, text });
+  private print(kind: Line['kind'], text: string, path?: PathPart[]) {
+    this.lines.push({ kind, text, ...(path ? { path } : {}) });
     if (this.lines.length > MAX_LINES) this.lines.splice(0, this.lines.length - MAX_LINES);
     this.scrollDown();
   }
@@ -201,7 +202,7 @@ export class TerminalComponent {
     try {
       while (this.queue.length > 0) {
         const next = this.queue.shift() as string;
-        this.print('cmd', `${this.promptTop}\n╰─$ ${next}`);
+        this.print('cmd', next, this.pathParts);
         await this.shell.run(next, this.output);
       }
     } finally {
@@ -216,13 +217,13 @@ export class TerminalComponent {
   private answer(line: string) {
     const question = this.shell.question;
     const card = this.shell.card;
-    if (question) this.lines.push({ kind: 'ask', text: line, question, host: this.promptHost });
+    if (question) this.lines.push({ kind: 'ask', text: line, question, path: this.pathParts });
     if (card)
       this.lines.push({
         kind: 'card',
         text: line,
         card,
-        host: this.promptHost,
+        path: this.pathParts,
         progress: progressOf(line, card.answer),
       });
     this.shell.answer(line);
@@ -283,7 +284,7 @@ export class TerminalComponent {
     /** the line changed while we were looking (Enter, more typing): the result is stale */
     if (this.input !== typed) return;
     if (options.length > 1) {
-      this.print('cmd', `${this.promptTop}\n╰─$ ${typed}`);
+      this.print('cmd', typed, this.pathParts);
       this.print('out', options.join('  '));
     }
     this.input = buffer;

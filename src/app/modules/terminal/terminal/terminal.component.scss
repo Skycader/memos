@@ -86,6 +86,28 @@
     white-space: nowrap;
   }
 
+  /* the path of the prompt: a corner and who, then / and a chip per directory. The chips are quiet
+     (a faint gray, round) so the eye reads the path, not the decoration; their text can be selected */
+  .prompt-top {
+    white-space: pre-wrap;
+  }
+
+  /* who and where in one run of text: real spaces, so the line wraps and copies as it reads */
+  .host {
+    white-space: pre-wrap;
+  }
+
+  .sep {
+    opacity: 0.55;
+  }
+
+  .chip-dir {
+    padding: 0 9px;
+    border-color: rgba(128, 128, 128, 0.28);
+    background: rgba(128, 128, 128, 0.1);
+    user-select: text;
+  }
+
   .chip-confirm {
     border-color: var(--err);
     color: var(--err);

@@ -1,6 +1,26 @@
+<!-- the path of the prompt: / and a chip per directory with its icon. The spaces are real text, so a
+     selection copies `axl@memos / 🌎 Languages / 🇩🇪 German` -->
+<ng-template #host let-path="path"
+  ><span class="host"
+    ><span class="who">{{ who }}</span
+    ><span class="sep">{{ ' / ' }}</span
+    ><ng-container *ngFor="let part of path; let last = last"
+      ><span class="chip chip-dir">{{ part.label }}</span
+      ><span class="sep" *ngIf="!last">{{ ' / ' }}</span></ng-container
+    ></span
+  ></ng-template
+>
+
+<!-- the first row of the prompt: the corner, who, and where -->
+<ng-template #top let-path="path">
+  <div class="prompt-top">
+    <span class="corner">╭─</span><ng-container *ngTemplateOutlet="host; context: { path: path }"></ng-container>
+  </div>
+</ng-template>
+
 <!-- the frame of a question is drawn with CSS borders, row by row, so the corners meet the lines -->
-<ng-template #head let-host="host" let-notes="notes">
-  <div class="seg seg-top"><pre class="line">{{ host }}</pre></div>
+<ng-template #head let-path="path" let-notes="notes">
+  <div class="seg seg-top"><ng-container *ngTemplateOutlet="host; context: { path: path }"></ng-container></div>
   <div class="seg seg-mid" *ngFor="let note of notes; let first = first">
     <span class="badge" [class.hidden]="!first" aria-hidden="true">
       <svg viewBox="0 0 16 16" width="12" height="12" focusable="false">
@@ -13,8 +33,8 @@
 </ng-template>
 
 <!-- a card of the repetition mode: the frame, three rows of chips and text -->
-<ng-template #cardview let-host="host" let-card="card" let-progress="progress">
-  <div class="seg seg-top"><pre class="line">{{ host }}</pre></div>
+<ng-template #cardview let-path="path" let-card="card" let-progress="progress">
+  <div class="seg seg-top"><ng-container *ngTemplateOutlet="host; context: { path: path }"></ng-container></div>
   <div class="seg seg-mid">
     <span class="chip chip-field" *ngFor="let side of card.shown">{{ side.name }}</span>
     <span class="chip">{{ card.dir }}</span>
@@ -56,7 +76,7 @@
     <!-- an answered question stays as it was asked -->
     <div *ngIf="line.kind === 'ask' && line.question as q" class="ask">
       <ng-container
-        *ngTemplateOutlet="head; context: { host: line.host, notes: q.notes }"
+        *ngTemplateOutlet="head; context: { path: line.path, notes: q.notes }"
       ></ng-container>
       <div class="seg seg-bottom">
         <ng-container *ngTemplateOutlet="confirm; context: { word: q.word }"></ng-container>
@@ -65,7 +85,7 @@
     </div>
     <!-- an answered card stays as it was shown -->
     <div *ngIf="line.kind === 'card' && line.card as c" class="ask">
-      <ng-container *ngTemplateOutlet="cardview; context: { host: line.host, card: c, progress: line.progress }"></ng-container>
+      <ng-container *ngTemplateOutlet="cardview; context: { path: line.path, card: c, progress: line.progress }"></ng-container>
       <div class="seg seg-bottom">
         <pre class="line">$ {{ line.text }}</pre>
       </div>
@@ -107,8 +127,13 @@
         {{ chip.text }}
       </span>
     </div>
+    <!-- a command that was run: the prompt as it was, with the path of that moment, and the command -->
+    <div *ngIf="line.kind === 'cmd'" class="cmd">
+      <ng-container *ngTemplateOutlet="top; context: { path: line.path }"></ng-container>
+      <pre class="line">╰─$ {{ line.text }}</pre>
+    </div>
     <pre
-      *ngIf="line.kind !== 'ask' && line.kind !== 'card' && line.kind !== 'chips'"
+      *ngIf="line.kind !== 'ask' && line.kind !== 'card' && line.kind !== 'chips' && line.kind !== 'cmd'"
       class="line"
       [class.err]="line.kind === 'err'"
       >{{ line.text }}</pre
@@ -117,7 +142,7 @@
 
   <div class="prompt">
     <ng-container *ngIf="card as c">
-      <ng-container *ngTemplateOutlet="cardview; context: { host: promptHost, card: c, progress: progress }"></ng-container>
+      <ng-container *ngTemplateOutlet="cardview; context: { path: pathParts, card: c, progress: progress }"></ng-container>
       <div class="seg seg-bottom">
         <pre class="line">$ </pre>
         <ng-container *ngTemplateOutlet="field"></ng-container>
@@ -125,7 +150,7 @@
     </ng-container>
     <ng-container *ngIf="!card && question as q">
       <ng-container
-        *ngTemplateOutlet="head; context: { host: promptHost, notes: q.notes }"
+        *ngTemplateOutlet="head; context: { path: pathParts, notes: q.notes }"
       ></ng-container>
       <div class="seg seg-bottom">
         <ng-container *ngTemplateOutlet="confirm; context: { word: q.word }"></ng-container>
@@ -134,7 +159,7 @@
       </div>
     </ng-container>
     <ng-container *ngIf="!card && !question">
-      <pre class="line">{{ promptTop }}</pre>
+      <ng-container *ngTemplateOutlet="top; context: { path: pathParts }"></ng-container>
       <!-- a div, not a label: a label hands the focus to the input on any click and drops a selection -->
       <div class="input-row">
         <pre class="line">╰─$ </pre>
