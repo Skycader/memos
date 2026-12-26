@@ -7,25 +7,31 @@ import { db } from './db';
 })
 export class UpdateService {
   /**
-   * Change the sides of one card. Reads and writes in one transaction,
-   * so the card can not change between the check and the write.
-   * Nothing else on the card is touched: id, owner, schedule and spec stay as they are
-   * @param change gets a copy of the sides and returns the new ones; throw to refuse
+   * Change the sides of one card: the values and which sides are question only (`spec.qfields`), together.
+   * Reads and writes in one transaction, so the card can not change between the check and the write.
+   * The id, the owner, the schedule and the rest of the spec stay as they are
+   * @param change gets a copy of the values and of qfields (undefined: none) and returns the new ones; throw to
+   * refuse. An empty qfields is not kept: the card then has none, as a card made without `?`
    * @returns the card as it was before and as it is now, undefined if there is no such card
    */
-  public async cardContents(
+  public async cardSides(
     id: string,
-    change: (contents: string[]) => string[]
+    change: (card: { contents: string[]; qfields: number[] | undefined }) => { contents: string[]; qfields: number[] }
   ): Promise<{ before: Card; after: Card } | undefined> {
     return await db.transaction('rw', db.card, async () => {
       const before = await db.card.get(id as any);
       if (before === undefined) return undefined;
 
-      const contents = change([...before.contents]);
-      if (contents.length !== before.contents.length)
+      const changed = change({
+        contents: [...before.contents],
+        qfields: before.spec.qfields === undefined ? undefined : [...before.spec.qfields],
+      });
+      if (changed.contents.length !== before.contents.length)
         throw new Error('The number of sides of a card can not change');
-      await db.card.update(id as any, { contents });
-      return { before, after: { ...before, contents } };
+      const { qfields: _old, ...rest } = before.spec;
+      const spec = changed.qfields.length > 0 ? { ...rest, qfields: changed.qfields } : rest;
+      await db.card.update(id as any, { contents: changed.contents, spec });
+      return { before, after: { ...before, contents: changed.contents, spec } };
     });
   }
 

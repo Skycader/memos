@@ -13,6 +13,12 @@ import { directoryPriorities } from '../../repeat/queue';
 export const PAGE_SIZE = 20;
 
 /** what a directory holds, all of it: the sorting and the page are cut later (see terminal/services/ls-sort.ts) */
+/** the sides of a card: the values, and the places (from 1) of the question only ones */
+export interface SidesState {
+  contents: string[];
+  questionOnly: number[];
+}
+
 export interface Scope {
   dirs: Directory[];
   cards: Card[];
@@ -211,30 +217,42 @@ export class CoreService {
   /**
    * Change sides of a card. The sides are an array, so a side is named by its place,
    * counted from 1 as people count. The number of sides stays the same, and so do the
-   * id, the owner, the schedule and the marks of question only sides
-   * @param changes place (from 1) and the new value of each side to change
-   * @returns the sides as they were and as they are now
-   * @throws Error if there is no such card, there is nothing to change, or a place is past the last side
+   * id, the owner and the schedule. Each change gives the role of the side too: question only (shown, never
+   * asked for) or a side to answer. The values and `spec.qfields` (from 0, sorted, no repeats, absent when empty)
+   * are written together, and the final state is checked first: one side at least must be left to answer
+   * @param changes place (from 1), the new value (undefined: keep it) and the role of each side to change
+   * @returns the sides and the question only places (from 1) as they were and as they are now
+   * @throws Error if there is no such card, there is nothing to change, a place is past the last side, or every
+   * side would be question only; nothing is written then
    */
   public async editCard(
     id: string,
-    changes: { position: number; value: string }[]
-  ): Promise<{ before: string[]; after: string[] }> {
+    changes: { position: number; value?: string; questionOnly: boolean }[]
+  ): Promise<{ before: SidesState; after: SidesState }> {
     if (changes.length === 0) throw new Error('There is nothing to change');
 
-    const result = await this.db.update.cardContents(id, (contents) => {
-      for (const { position, value } of changes) {
+    const result = await this.db.update.cardSides(id, ({ contents, qfields }) => {
+      const only = new Set(qfields ?? []);
+      for (const { position, value, questionOnly } of changes) {
         if (position < 1 || position > contents.length)
           throw new Error(
             `The card has ${contents.length} side${contents.length === 1 ? '' : 's'}: ` +
               `there is no side ${position}`
           );
-        contents[position - 1] = value;
+        if (value !== undefined) contents[position - 1] = value;
+        if (questionOnly) only.add(position - 1);
+        else only.delete(position - 1);
       }
-      return contents;
+      if (contents.length > 0 && only.size >= contents.length)
+        throw new Error('Every side is question only: leave at least one side without ? for the answer');
+      return { contents, qfields: [...only].sort((a, b) => a - b) };
     });
     if (result === undefined) throw new Error(`There is no card with the id ${id}`);
-    return { before: result.before.contents, after: result.after.contents };
+    const state = (card: Card): SidesState => ({
+      contents: card.contents,
+      questionOnly: (card.spec.qfields ?? []).map((index) => index + 1),
+    });
+    return { before: state(result.before), after: state(result.after) };
   }
 
   /**
@@ -442,6 +460,13 @@ export class CoreService {
     clearReview = false
   ): Promise<number> {
     return await this.db.update.cardsSchedule(ids, schedule, clearReview);
+  }
+
+  /**
+   * Every directory of the database, in no order (a name looked up in the whole tree: see TerminalService.resolve)
+   */
+  public async allDirs(): Promise<Directory[]> {
+    return await this.db.get.allDirectories();
   }
 
   /**

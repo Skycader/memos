@@ -901,10 +901,10 @@ export class DebugService {
         const editMany = await run(`edit ${chat.id} 1:chien 3:`);
         const afterMany = (await db.card.get(chat.id as any)) as Card;
         check(
-          'edit: several sides at once, an empty value empties the side, question only mark stays',
+          'edit: several sides at once, an empty value empties the side, a plain value takes question only off',
           editMany.err === '' &&
             JSON.stringify(afterMany.contents) === '["chien","A dog",""]' &&
-            JSON.stringify(afterMany.spec.qfields) === '[0]',
+            afterMany.spec.qfields === undefined,
           JSON.stringify(afterMany.contents)
         );
         await run(`edit ${chat.id} 2:10:30`);
@@ -928,6 +928,78 @@ export class DebugService {
             (await run(`edit ${chat.id} hello`)).err.includes('N:value') &&
             (await run(`edit ${chat.id} 1:a 1:b`)).err.includes('twice') &&
             ((await db.card.get(chat.id as any)) as Card).contents[0] === 'chien'
+        );
+        /**
+         * edit N:? / N:! / N:?text / N:!text / N:??text / N:!!text: the role of a side (spec.qfields, 0-based)
+         */
+        const roleOf = async () => {
+          const card = (await db.card.get(chat.id as any)) as Card;
+          return `${JSON.stringify(card.contents)} ${JSON.stringify(card.spec.qfields)}`;
+        };
+        await run(`edit ${chat.id} 1:! 2:Back`);
+        const roleStart = await roleOf();
+        const roleQ = await run(`edit ${chat.id} 2:?`);
+        const roleQState = await roleOf();
+        const roleA = await run(`edit ${chat.id} 2:!`);
+        const roleAState = await roleOf();
+        check(
+          'edit N:? makes a side question only and keeps its value; N:! takes it off and keeps the value',
+          roleStart === '["chien","Back",""] undefined' &&
+            roleQ.err === '' &&
+            roleQState === '["chien","Back",""] [1]' &&
+            roleQ.out.includes('side 2: `Back` [answer] -> [question only]') &&
+            roleAState === '["chien","Back",""] undefined' &&
+            roleA.out.includes('side 2: `Back` [question only] -> [answer]'),
+          `${roleStart} | ${roleQState} | ${roleAState} | ${roleQ.out} | ${roleA.out}`
+        );
+        await run(`edit ${chat.id} 2:?hello`);
+        const roleQText = await roleOf();
+        await run(`edit ${chat.id} 2:!world`);
+        const roleAText = await roleOf();
+        await run(`edit ${chat.id} 2:??hi`);
+        const roleLitQ = await roleOf();
+        await run(`edit ${chat.id} 1:? 2:!!hi`);
+        const roleLitA = await roleOf();
+        await run(`edit ${chat.id} 1:text`);
+        const rolePlain = await roleOf();
+        check(
+          'edit N:?text, N:!text, N:??text, N:!!text and a plain N:text set the value and the role (a plain edit takes question only off)',
+          roleQText === '["chien","hello",""] [1]' &&
+            roleAText === '["chien","world",""] undefined' &&
+            roleLitQ === '["chien","?hi",""] undefined' &&
+            roleLitA === '["chien","!hi",""] [0]' &&
+            rolePlain === '["text","!hi",""] undefined',
+          [roleQText, roleAText, roleLitQ, roleLitA, rolePlain].join(' | ')
+        );
+        await run(`edit ${chat.id} 3:`);
+        const roleEmpty = await roleOf();
+        const roleKeep = await run(`edit ${chat.id} 1:? 2:?x`);
+        const roleTwo = await roleOf();
+        const roleAll = await run(`edit ${chat.id} 3:?`);
+        const roleAllState = await roleOf();
+        const roleFar = await run(`edit ${chat.id} 9:?`);
+        const roleMany = await run(`edit ${chat.id} 2:! 3:!answer max:7d`);
+        const roleManyState = (await db.card.get(chat.id as any)) as Card;
+        check(
+          'edit: 2: empties the side; several sides and a field at once; not every side can be question only; a place past the end is an error',
+          roleEmpty === '["text","!hi",""] undefined' &&
+            roleKeep.err === '' &&
+            roleTwo === '["text","x",""] [0,1]' &&
+            roleAll.err.includes('Every side is question only') &&
+            roleAllState === roleTwo &&
+            roleFar.err.includes('no side 9') &&
+            roleMany.err === '' &&
+            JSON.stringify(roleManyState.contents) === '["text","x","answer"]' &&
+            JSON.stringify(roleManyState.spec.qfields) === '[0]' &&
+            roleManyState.spec.maxInterval === 7 * 24 * 60 * 60 * 1000,
+          [roleEmpty, roleTwo, roleAll.err, roleFar.err, roleMany.err + JSON.stringify(roleManyState.spec)].join(' | ')
+        );
+        await run(`edit ${chat.id} 1:?chien 2:10:30 3: max:`);
+        const roleHelp = (await run('help edit')).out;
+        check(
+          'help edit: describes 2:? and 2:! and no longer says that the marks stay',
+          roleHelp.includes('2:?') && roleHelp.includes('2:!') && roleHelp.includes('??') && !roleHelp.includes('question only marks stay'),
+          roleHelp.slice(0, 200)
         );
         /**
          * edit <directory id>: names of sides, add a side, take one out (empty / drop)
@@ -1596,6 +1668,74 @@ export class DebugService {
 
 
 
+        /**
+         * cd NAME from anywhere: the only directory with that title in the whole tree, else an error that lists them.
+         * The directories lie inside the test directory, so removeDir(qoDir) cleans them
+         */
+        const qoPath = await this.core.pathOf(qoDir);
+        await run('mkdir CdOuter Q A');
+        await run('mkdir CdOther Q A');
+        await run('cd CdOuter');
+        await run('mkdir CdDeepOnly Q A');
+        await run('mkdir CdTwin Q A');
+        await run('cd CdDeepOnly');
+        await run('touch deepq deepa');
+        const cdDeepId = this.terminal.getCDI();
+        const cdDeepPath = await this.core.pathOf(cdDeepId);
+        const cdDeepCard = (await db.card.where('owner').equals(cdDeepId).first()) as Card;
+        await run(`cd \`${qoPath}/CdOther\``);
+        await run('mkdir CdTwin Q A');
+        await run('cd /');
+        const cdFar = await run('cd CdDeepOnly');
+        const cdFarPwd = (await run('pwd')).out;
+        await run('cd /');
+        const cdFarId = await run(`cd ${cdDeepId}`);
+        const cdFarIdPwd = (await run('pwd')).out;
+        await run('cd /');
+        const cdTwin = await run('cd CdTwin');
+        const cdTwinPwd = (await run('pwd')).out;
+        const cdAbs = await run('cd /CdDeepOnly');
+        const cdPath = await run(`cd \`${qoPath}\``);
+        const cdRelative = await run('cd CdOuter/CdDeepOnly');
+        const cdRelativePwd = (await run('pwd')).out;
+        await run(`cd \`${qoPath}/CdOuter\``);
+        const cdLocal = await run('cd CdTwin');
+        const cdLocalPwd = (await run('pwd')).out;
+        await run('cd /');
+        const cdNone = await run('cd CdNoSuchAnywhere');
+        const cdTail = await run('cd CdOuter/CdNoSuchBelow');
+        check(
+          'cd NAME: from anywhere to the only directory with that title (or id); two with the same title are an error that lists both; a name in the current directory wins; an absolute path and the names after the first are not searched for',
+          cdFar.err === '' &&
+            cdFarPwd === cdDeepPath &&
+            cdFarId.err === '' &&
+            cdFarIdPwd === cdDeepPath &&
+            cdTwin.err.includes('Several directories are named "CdTwin"') &&
+            cdTwin.err.includes(`${qoPath}/CdOther/CdTwin`) &&
+            cdTwin.err.includes(`${qoPath}/CdOuter/CdTwin`) &&
+            cdTwinPwd === '/' &&
+            cdAbs.err.includes('does not exist') &&
+            cdPath.err === '' &&
+            cdRelative.err === '' &&
+            cdRelativePwd === cdDeepPath &&
+            cdLocal.err === '' &&
+            cdLocalPwd === `${qoPath}/CdOuter/CdTwin` &&
+            cdNone.err.includes('does not exist') &&
+            cdTail.err.includes('does not exist: CdNoSuchBelow'),
+          [cdFar.err, cdFarPwd, cdFarIdPwd, cdTwin.err, cdAbs.err, cdRelativePwd, cdLocalPwd, cdNone.err, cdTail.err].join(' | ')
+        );
+        /** rm <card id> from any directory, not only from the one the card lies in */
+        await run(`cd \`${qoPath}/CdOther\``);
+        const rmFar = await run(`rm ${cdDeepCard.id}`);
+        check(
+          'rm <card id>: removes the card from any directory, also one far from where you stand',
+          rmFar.err === '' &&
+            rmFar.out === `Removed card ${cdDeepCard.id}` &&
+            (await db.card.get(cdDeepCard.id as any)) === undefined &&
+            (await run(`rm ${cdDeepCard.id}`)).err.includes('There is no card with the id'),
+          rmFar.out + rmFar.err
+        );
+        await run(`cd \`${qoPath}\``);
         await run('cd ..');
         await this.core.removeDir(qoDir);
 

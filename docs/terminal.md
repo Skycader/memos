@@ -49,7 +49,10 @@ constant `QUOTE`), and the cases are checked by `test`.
 `TerminalService.resolve(from, path)` understands `name`, `..`, `.`, `/` and combinations
 (`French/Verbs`, `/French`, `../Spanish`). Any name in a path can also be the **id** of a
 directory (`cd 4a3x`, as `ls` shows it, like `rm` takes the id of a card; `rmdir`, `mv` and `edit` take a title too); when a title and an id are
-the same text, the title wins. A bare `cd` goes to the root `/`: unlike in Linux there is no home
+the same text, the title wins. **The first name of a relative path is looked up in the whole tree when it is not in the current
+directory**: if exactly one directory has that title (or, failing a title, that id) the path starts there, so `cd German` from the
+root goes to `/Languages/German`; with two the error lists their paths (`Several directories are named "X": ...`). An absolute path
+and the names after the first are never searched for. A bare `cd` goes to the root `/`: unlike in Linux there is no home
 directory here. Nothing is cached: every step asks the database,
 so the session does not see stale data. After a directory is removed,
 `revalidate()` steps the session out of directories that no longer exist.
@@ -273,7 +276,8 @@ icon is a column of its own and is always there: `-` when the directory has none
 of its askable sides (not empty, not question only), `from` first, then `to`: `1>2, 2>1` for two sides; `1>2, 1>3, 2>1, 2>3, 3>1,
 3>2` for three; `n * (n - 1)` pairs for `n`. The place in the cycle is the whole number `spec.round` on the card (not set: 0;
 `pairs[round % pairs.length]`). It goes up by one only on a right answer (`/same` too, in the same transaction as the schedule);
-a wrong answer shows the **same pair** again, and `/postpone`, `/nullify`, `null` and `edit` leave it alone. A question only
+a wrong answer shows the **same pair** again, and `/postpone`, `/nullify`, `null` and `edit` leave it alone (`edit` changes which sides
+are question only: `edit <id> 2:?` / `2:!` / `2:?text` / `2:!text`, `??` and `!!` are literal; one side to answer must stay). A question only
 side (`touch ?...`) is always shown and never typed, the others take turns. It goes through `export` and `import` inside `spec`.
 Code: `repeat/schedule.ts` (`sidePairs`, `planRound`), `repeat/meta.ts` (`tally`).
 

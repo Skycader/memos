@@ -22,7 +22,7 @@ export class DatabaseService {
    * db.add.dir(id, owner, icon, title, fields)
    * db.get.dirByOwner(owner)
    * db.remove.dirById(id)   (removes everything inside too, in one transaction)
-   * db.update.cardContents(id, change)   (changes the sides of a card, in one transaction)
+   * db.update.cardSides(id, change)   (changes the sides of a card and which of them are question only, in one transaction)
    */
 
   constructor(

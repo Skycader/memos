@@ -1,5 +1,6 @@
 import { MetaEdit, parseCoef, parseMaxInterval, parseSuspended, parseTags } from '../../repeat/meta';
 import { parseOffset } from '../../repeat/schedule';
+import { parseEditValue } from './sides';
 
 /**
  * One change of a card: put a value into a side
@@ -8,6 +9,18 @@ export interface SideEdit {
   /** the place of the side, counted from 1 as people count (the card keeps it from 0) */
   position: number;
   value: string;
+}
+
+/**
+ * One change of a side of a card: a new value (or none, keep it) and the role of the side
+ */
+export interface CardSideEdit {
+  /** the place of the side, counted from 1 */
+  position: number;
+  /** undefined: the value stays (`2:?` and `2:!`) */
+  value?: string;
+  /** true: question only; false: a side to answer */
+  questionOnly: boolean;
 }
 
 /**
@@ -67,7 +80,7 @@ export interface TimeEdits {
  * @throws Error if a time is not now / 1m / -1m / +2h, or is given twice
  */
 export function parseCardEdits(words: string[]): {
-  sides: SideEdit[];
+  sides: CardSideEdit[];
   times: TimeEdits;
   /** a number sets, null takes the priority away, undefined leaves it */
   priority?: number | null;
@@ -107,7 +120,8 @@ export function parseCardEdits(words: string[]): {
     times[key] = parseOffset(match[2]);
   }
   return {
-    sides: sideWords.length > 0 ? parseEdits(sideWords) : [],
+    /** the mark before the value (? or !) is the role of the side, see parseEditValue */
+    sides: parseEdits(sideWords).map(({ position, value }) => ({ position, ...parseEditValue(value) })),
     times,
     ...(priority === undefined ? {} : { priority }),
     ...(Object.keys(meta).length === 0 ? {} : { meta }),

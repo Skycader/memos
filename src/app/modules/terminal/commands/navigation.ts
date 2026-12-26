@@ -15,6 +15,7 @@ export const cd: TerminalCommand = {
     'cd French  # into French',
     'cd 4a3x  # the same, by the id that ls shows',
     'cd French/Verbs  # several levels at once',
+    'cd German  # from anywhere: the only directory called German, say /Languages/German',
     'cd ..  # one level up',
     'cd /  # to the root',
     'cd  # nothing after it: also to the root',
@@ -23,6 +24,8 @@ export const cd: TerminalCommand = {
   notes: [
     'A bare cd goes to the root, not to a home directory as in Linux: Memos has none',
     'A directory is named by its title or by its id; if both fit, the title wins',
+    'A name that is not in the current directory is looked up in the whole tree: cd German from the root goes to /Languages/German when only one directory has that title. With two or more it is an error that lists their paths: give the path or the id',
+    'A title in the current directory always wins; an absolute path (/German) and the names after the first one (French/Verbs) are not searched for',
     'Tab completes directory titles and ids, level by level: French/Ve is French/Verbs',
   ],
   async run(args, ctx) {

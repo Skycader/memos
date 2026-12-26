@@ -112,8 +112,12 @@ Decisions go here once they are made.
   `Card.spec.qfields`; a card with no marked side has no `qfields`, as before.
 - `??` at the start is one literal `?` (`??why` is the side `?why`); a side that is only `?` is ordinary.
 - At least one side must stay unmarked: it is the answer. A card with every side marked is refused.
-- `edit <id> N:value` changes a side of a card by its place counted from 1; a question only side can
-  be edited too, and the mark stays.
+- `edit <id> N:value` changes a side of a card by its place counted from 1, and the first character after `N:` is the
+  role of the side: `N:?` makes it question only and keeps the value, `N:!` makes it a side to answer and keeps the value,
+  `N:?text` / `N:!text` set the value and the role, `N:??text` / `N:!!text` are the literal `?text` / `!text` (a side to
+  answer), a plain `N:text` sets the value and takes question only off (to change the text and keep the mark: `N:?text`),
+  `N:` empties the side. Unlike `touch`, a lone `?` is a mark here, the value `?` is `N:??`. Values and `qfields` are written
+  together; the final state must keep one side to answer, else the command refuses and nothing changes.
 - `edit <directory id> N:name` works on the sides of a directory, and keeps its cards in step:
   - a name at a place that exists renames the side; the cards go by place, so they are not touched;
   - a name at the place right after the last side adds one, every card gets an empty value for it

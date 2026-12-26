@@ -1,4 +1,4 @@
-import { parseSides } from './sides';
+import { parseEditValue, parseSides } from './sides';
 import { tokenize } from './tokenizer';
 
 describe('parseSides', () => {
@@ -34,5 +34,31 @@ describe('parseSides', () => {
 
   it('refuses a card where every side is question only', () => {
     expect(() => parseSides(['?a', '?b'])).toThrowError(/question only/);
+  });
+});
+
+describe('parseEditValue', () => {
+  it('a lone mark changes the role and keeps the value', () => {
+    expect(parseEditValue('?')).toEqual({ questionOnly: true });
+    expect(parseEditValue('!')).toEqual({ questionOnly: false });
+  });
+
+  it('a mark before a text sets the value and the role', () => {
+    expect(parseEditValue('?hello')).toEqual({ value: 'hello', questionOnly: true });
+    expect(parseEditValue('!hello')).toEqual({ value: 'hello', questionOnly: false });
+  });
+
+  it('?? and !! are one literal ? and one literal !', () => {
+    expect(parseEditValue('??hello')).toEqual({ value: '?hello', questionOnly: false });
+    expect(parseEditValue('!!hello')).toEqual({ value: '!hello', questionOnly: false });
+  });
+
+  it('no mark: the value, a side to answer; empty is an empty value', () => {
+    expect(parseEditValue('hello')).toEqual({ value: 'hello', questionOnly: false });
+    expect(parseEditValue('')).toEqual({ value: '', questionOnly: false });
+  });
+
+  it('touch is not changed: a lone ? is still an ordinary side there', () => {
+    expect(parseSides(['q', '?'])).toEqual({ sides: ['q', '?'], questionOnly: [] });
   });
 });

@@ -61,6 +61,12 @@ context: |
   -t excludes -d and -y, -y takes only -d=YYYY. The plain stats prints a hint about it. Tab: complete(partial, ctx, before) gets the
   words typed before the last one; commands/targets.ts has the helpers (cards where a card is taken,
   directories where a directory is, both only for edit, null and the first word of mv).
+  `edit <card id> N:value`: the first character after N: is the role of the side (parseEditValue in sides.ts): `N:?` question
+  only keeping the value, `N:!` a side to answer keeping the value, `N:?text` / `N:!text` set both, `N:??text` / `N:!!text` are the
+  literal ?text / !text (answer side), plain `N:text` takes question only off, `N:` empties; a lone ? is a mark here (touch: a value).
+  CoreService.editCard writes contents + spec.qfields (0-based, sorted, absent when empty) in one transaction and refuses when
+  every side would be question only. `cd NAME` looks the first name of a relative path up in the whole tree when it is not in the
+  current directory (one match: go there, several: an error with their paths); `rm <card id>` works from any directory.
   `mkdir [icon] <title> [sides...]`: the first word is the icon only when it is exactly one emoji (core/models/title.ts,
   isIcon); a title has 2+ characters, only letters, digits, single spaces, - and _ (no /, ., .., emoji, special
   characters), checked by mkdir and by edit name:. Old directories and imports are not checked.

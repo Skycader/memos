@@ -80,7 +80,7 @@ export const touch: TerminalCommand = {
 export const edit: TerminalCommand = {
   name: 'edit',
   group: 'edit',
-  usage: 'edit <id or title> <N:value | icon:X | name:X ...>',
+  usage: 'edit <id or title> <N:value | N:? | N:! | icon:X | name:X ...>',
   description: 'change a card, or the sides, icon and name of a directory',
   why:
     'Fixes a card or a directory without removing it and typing it again. A side is named by its ' +
@@ -92,6 +92,13 @@ export const edit: TerminalCommand = {
     'edit Lzad 2:`A dog`  # backticks for a value with spaces',
     'edit Lzad 1:chien 2:dog  # several sides at once',
     'edit Lzad 3:  # nothing after the colon: the side becomes empty',
+    'edit Lzad 2:?  # card: side 2 becomes question only (shown, never asked for), its value stays',
+    'edit Lzad 2:!  # card: side 2 becomes a side to answer again, its value stays',
+    'edit Lzad 2:?dog  # card: the value dog, and side 2 is question only',
+    'edit Lzad 2:!dog  # card: the value dog, and side 2 is a side to answer',
+    'edit Lzad 2:??dog  # card: the value is ?dog (?? is one literal ?), a side to answer',
+    'edit Lzad 2:!!dog  # card: the value is !dog, a side to answer',
+    'edit Lzad 2:? 3:!answer max:7d  # several sides and fields in one command',
     'edit Lzad 2:10:30  # only the first colon counts, the value is 10:30',
     'edit Lzad next:now  # the card may be repeated at once',
     'edit Lzad next:-1m  # next becomes one minute before now (the card is due)',
@@ -121,10 +128,13 @@ export const edit: TerminalCommand = {
     'Directory: icon: sets the icon, nothing after the colon takes it away; name: sets the title, which must be unique in its directory and can not contain /',
     'priority: is for cards and directories: a whole number, the bigger the earlier it is asked (like a z-index), 0 when nothing is set anywhere; a card or directory without one takes the priority of the directory above; priority: or priority:default removes it',
     'Card meta: max: is the longest rest (the next rest is cut to it after a right answer), coef: is the growth of the rest (above 0; with /tip it is a quarter less, never below 1), tip: is the text of /tip, tags: are for find #food; they live on the card, not in a side',
-    'Card: only the sides you name change; the id, the schedule and the question only marks stay',
+    'Card: only the sides you name change; the id and the schedule stay, and so do the roles of the sides you do not name',
+    'Card, the first character after N: is the role of the side: ? question only (shown, never asked for), ! a side to answer. Alone (2:? and 2:!) it changes the role and keeps the value; before a text (2:?dog, 2:!dog) it sets the value too',
+    'Card: ?? and !! at the start are one literal ? and one literal !, the value is ?dog or !dog and the side is a side to answer. A lone ? is a mark here, not a value (touch is different): the value ? is written 2:??',
+    'Card: a plain value (2:dog) puts the value and makes the side a side to answer: an ordinary edit takes question only off; to change the text and keep question only write 2:?dog. 2: empties the side, also a side to answer',
+    'Card: at least one side must stay a side to answer: Every side is question only is an error and nothing is changed',
     'Card: next: and prev: set when it may be repeated and when it was repeated last: now, 1m, -1m, +2h, 1d; the time is counted from now, not from the old value; s, m, h, d are seconds, minutes, hours, days',
     'Card: it has as many sides as its directory, edit does not add or remove them (edit the directory)',
-    'Card: a side that is question only (touch ?) can be changed too',
     'Directory: a name at a place that exists renames the side, the cards go by place and are not touched',
     'Directory: a name at the place right after the last side adds it; places can not be skipped',
     'Directory: N:empty takes the side out only if no card has a value in it; otherwise it keeps the side and says how many cards have one',
@@ -156,10 +166,18 @@ export const edit: TerminalCommand = {
       let changed = 0;
       if (sides.length > 0) {
         const { before, after } = await ctx.core.editCard(id, sides);
-        for (const [index, value] of after.entries()) {
-          if (value === before[index]) continue;
+        /** a role is told when it changed; the text only when it changed. `[question only]` / `[answer]` */
+        const role = (state: typeof before, place: number) => (state.questionOnly.includes(place) ? '[question only]' : '[answer]');
+        for (const [index, value] of after.contents.entries()) {
+          const place = index + 1;
+          const textChanged = value !== before.contents[index];
+          const roleChanged = before.questionOnly.includes(place) !== after.questionOnly.includes(place);
+          if (!textChanged && !roleChanged) continue;
           changed++;
-          lines.push(`  side ${index + 1}: ${show(before[index])} -> ${show(value)}`);
+          const was = show(before.contents[index]);
+          if (!roleChanged) lines.push(`  side ${place}: ${was} -> ${show(value)}`);
+          else if (!textChanged) lines.push(`  side ${place}: ${show(value)} ${role(before, place)} -> ${role(after, place)}`);
+          else lines.push(`  side ${place}: ${was} ${role(before, place)} -> ${show(value)} ${role(after, place)}`);
         }
       }
 
@@ -207,7 +225,7 @@ export const edit: TerminalCommand = {
       ctx.out(
         [
           `Edited card ${id}`,
-          ...(changed > 0 ? lines : ['  nothing differs: the values were the same']),
+          ...(changed > 0 ? lines : ['  nothing differs: the values and the roles were the same']),
         ].join('\n')
       );
       return;
@@ -321,10 +339,10 @@ export const rm: TerminalCommand = {
     'rm -rf aB3x  # a directory by id, as shown by ls',
   ],
   notes: [
-    'Without a flag: cards only, by id; give the id of a directory and rm refuses, pointing you to rmdir and rm -rf',
+    'Without a flag: cards only, by id, from any directory (the card does not have to lie in the one you are in); give the id of a directory and rm refuses, pointing you to rmdir and rm -rf',
     'With -rf, -fr or -r: exactly one argument, the title or the id of a directory; it works as rmdir (a title in the current directory wins, the same message, the same errors)',
     'A flag never removes a card: rm -rf with the id of a card says there is no such directory',
-    'Tab completes the id of a card in the current directory; after -rf it completes the titles and ids of directories',
+    'Tab completes the id of a card in the current directory (any other id can be typed); after -rf it completes the titles and ids of directories',
     'There is no confirmation and no undo: export first if in doubt',
   ],
   async run(args, ctx) {
@@ -336,6 +354,7 @@ export const rm: TerminalCommand = {
     }
     if (args.length !== 1) throw new Error('Usage: rm <id> (see ids in ls) | rm -rf <title or id>');
     const id = args[0];
+    /** a card is removed by its id from wherever you are: the directory you stand in does not matter */
     if ((await ctx.core.removeCard(id)) === 0)
       throw new Error(
         `There is no card with the id ${id} (directories are removed with rmdir or rm -rf)`

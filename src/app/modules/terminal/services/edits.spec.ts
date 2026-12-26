@@ -68,8 +68,8 @@ describe('parseCardEdits', () => {
   it('keeps the sides apart from the times', () => {
     const { sides, times } = parseCardEdits(['1:chien', 'next:now', '2:dog', 'prev:-2h']);
     expect(sides).toEqual([
-      { position: 1, value: 'chien' },
-      { position: 2, value: 'dog' },
+      { position: 1, value: 'chien', questionOnly: false },
+      { position: 2, value: 'dog', questionOnly: false },
     ]);
     expect(times).toEqual({ next: 0, prev: -120 * MINUTE });
   });
@@ -102,7 +102,7 @@ describe('priority words', () => {
 
   it('a card takes priority: together with sides and times', () => {
     expect(parseCardEdits(['priority:30', '1:x', 'next:now'])).toEqual({
-      sides: [{ position: 1, value: 'x' }],
+      sides: [{ position: 1, value: 'x', questionOnly: false }],
       times: { next: 0 },
       priority: 30,
     });
@@ -116,5 +116,62 @@ describe('priority words', () => {
     expect(parseDirectoryEdits(['priority:default']).meta).toEqual({ priority: null });
     expect(() => parseDirectoryEdits(['priority:a'])).toThrowError(/whole number/);
     expect(() => parseDirectoryEdits(['priority:1', 'priority:2'])).toThrowError(/twice/);
+  });
+});
+
+describe('parseCardEdits: the role of a side (? and !)', () => {
+  const side = (word: string) => parseCardEdits([word]).sides[0];
+
+  it('2:? makes the side question only and keeps the value; 2:! makes it a side to answer and keeps the value', () => {
+    expect(side('2:?')).toEqual({ position: 2, questionOnly: true });
+    expect(side('2:!')).toEqual({ position: 2, questionOnly: false });
+    expect(side('2:?').value).toBeUndefined();
+    expect(side('2:!').value).toBeUndefined();
+  });
+
+  it('2:?hello and 2:!hello set the value and the role', () => {
+    expect(side('2:?hello')).toEqual({ position: 2, value: 'hello', questionOnly: true });
+    expect(side('2:!hello')).toEqual({ position: 2, value: 'hello', questionOnly: false });
+  });
+
+  it('??hello is the value ?hello and !!hello is the value !hello, both sides to answer', () => {
+    expect(side('2:??hello')).toEqual({ position: 2, value: '?hello', questionOnly: false });
+    expect(side('2:!!hello')).toEqual({ position: 2, value: '!hello', questionOnly: false });
+    expect(side('2:??')).toEqual({ position: 2, value: '?', questionOnly: false });
+    expect(side('2:!!')).toEqual({ position: 2, value: '!', questionOnly: false });
+  });
+
+  it('a plain value is a side to answer; nothing after the colon is an empty value', () => {
+    expect(side('2:hello')).toEqual({ position: 2, value: 'hello', questionOnly: false });
+    expect(side('2:')).toEqual({ position: 2, value: '', questionOnly: false });
+    expect(side('2:a?b!c')).toEqual({ position: 2, value: 'a?b!c', questionOnly: false });
+    expect(side('2:?!x')).toEqual({ position: 2, value: '!x', questionOnly: true });
+    expect(side('2:!?x')).toEqual({ position: 2, value: '?x', questionOnly: false });
+  });
+
+  it('what the tokenizer makes of ?`two words` works as ?two words', () => {
+    expect(parseCardEdits(tokenize('2:?`un chat` 3:!`a cat`')).sides).toEqual([
+      { position: 2, value: 'un chat', questionOnly: true },
+      { position: 3, value: 'a cat', questionOnly: false },
+    ]);
+  });
+
+  it('several sides and fields in one command', () => {
+    const parsed = parseCardEdits(['2:?', '3:!answer', 'max:7d']);
+    expect(parsed.sides).toEqual([
+      { position: 2, questionOnly: true },
+      { position: 3, value: 'answer', questionOnly: false },
+    ]);
+    expect(parsed.meta).toEqual({ maxInterval: 7 * 24 * 60 * 60 * 1000 });
+  });
+
+  it('a side is still named once, from 1', () => {
+    expect(() => parseCardEdits(['2:?', '2:!'])).toThrowError(/twice/);
+    expect(() => parseCardEdits(['0:?'])).toThrowError(/from 1/);
+  });
+
+  it('a directory still takes plain names: ? and ! are not marks there', () => {
+    expect(parseDirectoryEdits(['2:?']).sides).toEqual([{ position: 2, value: '?' }]);
+    expect(parseDirectoryEdits(['2:!x']).sides).toEqual([{ position: 2, value: '!x' }]);
   });
 });
