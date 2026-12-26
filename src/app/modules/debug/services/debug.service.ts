@@ -2660,6 +2660,40 @@ export class DebugService {
             /^period\s+right\s+wrong/m.test(logStats),
           logStats
         );
+        /** status: the dashboard of the deck; reviewed = right + fail (not wrong, not postponed) */
+        const stOut = (await run('status LogDir')).out;
+        const stLines = stOut.split('\n');
+        const stLine = (start: string) => stLines.find((line) => line.trimStart().startsWith(start))?.trim() ?? '';
+        await run('mkdir StEmpty');
+        const stEmpty = (await run('status StEmpty')).out;
+        const stBad = [(await run('status -x')).err, (await run('status LogDir StEmpty')).err];
+        check(
+          'status: the dashboard of LogDir has the title, the icons, the bars and reviewed = right + fail, without wrong',
+          stLines[0] === '  Status \u2014 LogDir' &&
+            stLine('\u23f0\ufe0e Next').length > 0 &&
+            stLine('\u2630 Today') ===
+              `\u2630 Today      \u2750 ${Number(tRight) + Number(tFail)} reviewed (${tRight} right, ${tFail} fail, ${tPost} postponed)` &&
+            /^ {2}Due {10}\d+ \/ \d+ cards?$/m.test(stOut) &&
+            /^ {15}[\u25b0\u25b1]{10} \d+%$/m.test(stOut) &&
+            /^ {2}Integrity {4}\d+%  \(safe \d+:\d\d:\d\d \/ total \d+:\d\d:\d\d\)$/m.test(stOut) &&
+            /^ {15}[\u25b0\u25b1]{10}  at risk \d+:\d\d:\d\d$/m.test(stOut) &&
+            !/wrong|NaN/.test(stOut),
+          stOut
+        );
+        check(
+          'status: an empty directory is 0 / 0 cards, integrity 100%, nothing to wait for, no NaN',
+          stEmpty.includes('0 / 0 cards') &&
+            stEmpty.includes('no cards to wait for') &&
+            stEmpty.includes('Integrity    100%') &&
+            stEmpty.includes('\u2750 0 reviewed (0 right, 0 fail, 0 postponed)') &&
+            !stEmpty.includes('NaN'),
+          stEmpty
+        );
+        check(
+          'status: an unknown flag or two paths are an error that says the usage',
+          stBad.every((message) => message.includes('Usage: status [path]')),
+          stBad.join(' | ')
+        );
         const asideStats = (await run('stats LogDir')).out;
         check(
           'leech: a card put aside is not asked and not in the queue; find #leech finds it; stats counts it',

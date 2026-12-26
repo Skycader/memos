@@ -20,6 +20,7 @@ import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
 import { chooseAudit, isAuditWord, parseAudit } from '../../repeat/audit';
 import { percent, periods } from '../../repeat/stats';
 import { CALENDAR_HINT, calendarChart, calendarView, parseStatsArgs } from '../../repeat/calendar';
+import { renderStatus, statusOf } from '../../repeat/status';
 import { renderTable } from '../services/table';
 import { anyNames, pathNames, startingWith } from './targets';
 
@@ -520,5 +521,43 @@ export const stats: TerminalCommand = {
     /** one path at most: a path that is already typed is not offered twice */
     const typedPath = before.some((word) => !word.startsWith('-'));
     return typedPath ? [] : await pathNames(partial, ctx);
+  },
+};
+
+export const status: TerminalCommand = {
+  name: 'status',
+  group: 'repeat',
+  usage: 'status [path]',
+  description: 'a dashboard of the deck: due, next, reviewed today, integrity',
+  why:
+    'One compact screen about the state of the cards under the path (the current directory by default, the ' +
+    'directories below it too): how many are due, when the next one comes, what was reviewed today and how much of ' +
+    'the accumulated rest is safe. Only reads: nothing is changed.',
+  examples: [
+    'status  # the cards of this directory and of the ones below it',
+    'status French  # only French',
+    'status /  # everything',
+  ],
+  notes: [
+    'Next: due now when something is due, else in dd:hh:mm to the nearest card',
+    'Today (the local day) counts reviewed = right (also /same) + fail (/nullify). wrong is not shown: it is not a state of a card; postponed is not a review, it is counted apart',
+    'Due is next <= now, the cards put aside (suspended) are not due and not counted in the power, as in queue and ask',
+    'Power of a card is its rest (next - prev); a new card has none. integrity = (total power - power of the due cards) / total power, 100% when there is no power. 20 cards of 5 h with 2 due: at risk 10 h, integrity 90%',
+    'The bars are 10 characters wide: ▰ filled, ▱ empty; a share above 0 fills at least one, below 100% leaves at least one empty',
+  ],
+  async run(args, ctx) {
+    if (args.some((word) => word.startsWith('-')) || args.length > 1) throw new Error('Usage: status [path]');
+    const here = ctx.terminal.getPath();
+    const target = args[0] !== undefined ? await ctx.terminal.resolve(here, args[0]) : here;
+    const owner = target.at(-1)?.id ?? '/';
+    const cards = await ctx.core.cardsUnder(owner);
+    const log = await ctx.core.reviews(0, cards.map(({ card }) => card.id));
+    const now = Date.now();
+    const found = statusOf(cards.map(({ card }) => card), log, now);
+    ctx.out(renderStatus(args[0] ?? ctx.terminal.pwd(), found, now).join('\n'));
+  },
+  async complete(partial, ctx, before = []) {
+    /** one path at most, never a card */
+    return before.length > 0 ? [] : await pathNames(partial, ctx);
   },
 };

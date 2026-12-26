@@ -1,5 +1,5 @@
 import { CommandContext, TerminalCommand } from './command';
-import { ask, nullifyCommand, queue, stats } from './repeat';
+import { ask, nullifyCommand, queue, stats, status } from './repeat';
 import { cd, ls } from './navigation';
 import { find } from './inspect';
 import { edit, mv, rm, rmdir } from './edit';
@@ -111,6 +111,9 @@ describe('Tab completion of targets', () => {
     expect(await tab(queue, 'F')).toEqual(['French']);
     expect(await tab(queue, 'L')).toEqual([]);
     expect(await tab(queue, 'fu')).toEqual(['full']);
+    expect(await tab(status, 'F')).toEqual(['French']);
+    expect(await tab(status, 'L')).toEqual([]);
+    expect(await tab(status, 'F', ['French'])).toEqual([]);
   });
 
   it('ask r: the words r, random, max, and a path at the end; plain `ask French` takes no more words', async () => {

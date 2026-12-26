@@ -97,6 +97,7 @@ touch chien dog                      # вторая карточка
 ls                                   # таблицы каталогов и карточек
 queue                                # сколько карточек due (новые due сразу)
 ask                                  # режим повторения: вводите ответ и Enter
+status                               # дашборд: due, next, reviewed сегодня, integrity
 stats                                # итоги: right, wrong, fail, accuracy (stats -c: календарь столбиками)
 export                               # скачать копию в CSV
 ```
@@ -203,6 +204,7 @@ B: интервал 100 ч, просрочена на 10 ч  ->  rotten = 10 / 1
 | [queue (que)](#cmd-queue) | Repetition | сколько карточек due, таблица очереди |
 | [nullify (null)](#cmd-nullify) | Repetition | начать карточку или каталог заново |
 | [ask](#cmd-ask) | Repetition | режим повторения; `ask r` — ревизор |
+| [status](#cmd-status) | Repetition | дашборд колоды: due, next, reviewed сегодня, integrity |
 | [stats](#cmd-stats) | Repetition | статистика по журналу ответов; `stats -c` календарь вертикальными столбиками |
 | [export](#cmd-export) | Import and export | скачать базу как CSV |
 | [import](#cmd-import) | Import and export | загрузить CSV |
@@ -617,6 +619,42 @@ ask random              # то же, что ask r
 find #leech                   # все leech-карточки
 edit Lzad suspended:no        # вернуть карточку в очередь
 ```
+
+<a id="cmd-status"></a>
+
+### status
+
+**Синтаксис:** `status [путь]`
+
+**Что делает:** только читает. Одним компактным экраном показывает состояние карточек под путём (по умолчанию текущий каталог, вложенные тоже; как `ask`, `queue` и `stats`).
+
+```terminal
+status             # текущий каталог и всё под ним
+status French      # только French
+status /           # всё
+```
+
+```text
+  Status — French
+
+  ⏰︎ Next       due now
+  ☰ Today      ❐ 12 reviewed (8 right, 1 fail, 3 postponed)
+
+  Due          23 / 100 cards
+               ▰▰▱▱▱▱▱▱▱▱ 23%
+
+  Integrity    83%  (safe 20:45:00 / total 25:00:00)
+               ▰▰▰▰▰▰▰▰▱▱  at risk 04:15:00
+```
+
+- Каждая строка экрана с отступом в 2 пробела, чтобы текст не прилипал к краю.
+- **Next:** `due now`, если что-то due; иначе `in dd:hh:mm` до ближайшей карточки; нет карточек, которых можно ждать, — `no cards to wait for`.
+- **Today (reviewed):** за локальные сутки, по журналу `review`. `reviewed = right (и /same) + fail (/nullify)`. `wrong` на этом экране не показывается и не считается (это не состояние карточки); `/postpone` не reviewed, он показан отдельно (`postponed`).
+- **Due:** `next <= now`, отложенные (`suspended`) не due и не считаются в мощности, как в `queue` и `ask`. Рядом всего карточек в scope.
+- **Integrity:** «мощь» карточки — её отдых `next - prev`; у новой карточки она 0. `totalPower` — сумма по неотложенным карточкам, `at risk` — сумма по due. `integrity = (totalPower − atRisk) / totalPower`, а без мощности (нет карточек или все новые) 100%, без деления на ноль. Пример: 20 карточек по 5 часов, 2 due, значит at risk 10 часов, integrity 90%. Округление не врёт: пока что-то at risk, показывается не больше 99%.
+- Время в `dd:hh:mm` (`formatSpan`): 100 часов — это `04:04:00`.
+- Бары по 10 символов, `▰` заполнено, `▱` пусто; доля больше 0 даёт хотя бы один `▰`, меньше 100% оставляет хотя бы один `▱`.
+- **Ошибки:** флаг или два пути (`Usage: status [path]`). Tab дополняет путь (каталог, не карточку).
 
 <a id="cmd-stats"></a>
 

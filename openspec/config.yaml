@@ -48,6 +48,9 @@ context: |
   `rm -rf <title or id>` (also -fr, -r) is exactly `rmdir` (one shared function in commands/edit.ts);
   plain `rm <id>` removes a card only, and a flag never removes a card.
   `ls` shows the icon of a directory in a column of its own (`id icon name sides`), `-` when it has none.
+  `status [path]` is a read-only dashboard (repeat/status.ts, pure): due / total, next (due now or in dd:hh:mm), today reviewed
+  = right/same + fail (wrong is NOT shown or counted, postpone is apart), integrity = (totalPower - atRisk) / totalPower with
+  power = intervalOf(card), suspended cards are not due and have no power, 100% when no power; bars of 10 chars (▰▱), icons ⏰︎ ☰ ❐.
   `stats -c|-calendar [-y | -t | -d=YYYY|MM.YYYY|DD.MM.YYYY] [path]` is the calendar of the review log
   (repeat/calendar.ts) as VERTICAL ASCII HISTOGRAMS, no cal-like grid and no day table: a month by days (default), -y a year by
   months, -t / -d=DD.MM.YYYY a day by the hour. repeated = right + wrong + fail (the attempts of stats; postponing is not in a

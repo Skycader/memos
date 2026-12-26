@@ -238,6 +238,13 @@ there is no command to edit it, and `null` does not touch it. `laps`, `fails` an
 `all`: right, wrong, fail, accuracy, postponed, and how many answers were given after a tip (columns `period right wrong fail accuracy postponed tip`). An attempt is
 an answer (right, wrong or a start over); `accuracy = right / attempts`, and postponing is not an attempt. The last line
 counts the cards, the leeches and the cards put aside. Code: `repeat/stats.ts` (pure).
+**`status [path]`** is a compact dashboard of the deck under the path (`repeat/status.ts`, pure: `statusOf` counts, `renderStatus`
+makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰` (today), `❐` (cards); bars of 10 characters (`▰` / `▱`).
+**Reviewed** here is `right + same + fail`: `wrong` is not shown and not counted (it is not a state of a card), `postpone` is counted apart.
+Due is `next <= now` without the cards put aside, as in `queue`. Integrity is `(totalPower - atRiskPower) / totalPower`, the power of a
+card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. No scheduler rule is
+changed. A flag or two paths are an error; Tab completes a directory.
+
 **`stats -c` / `stats -calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure: it makes the lines, the command
 only parses the arguments and prints them). It draws **vertical ASCII histograms** (`█`): the X axis is the days of the month
 (`stats -c`, the default, or `-d=MM.YYYY`), the months of a year (`-y`, or `-d=YYYY`) or the hours of a day (`-t`, or

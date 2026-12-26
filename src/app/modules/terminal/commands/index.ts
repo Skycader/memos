@@ -4,7 +4,7 @@ import { doctor, test } from './diagnostics';
 import { edit, mkdir, mv, rm, rmdir, touch } from './edit';
 import { find } from './inspect';
 import { cd, ls, pwd } from './navigation';
-import { ask, nullifyCommand, queue, stats } from './repeat';
+import { ask, nullifyCommand, queue, stats, status } from './repeat';
 import { clear, drop, font, help, theme } from './system';
 
 /**
@@ -26,6 +26,7 @@ export const COMMANDS: TerminalCommand[] = [
   nullifyCommand,
   ask,
   stats,
+  status,
   exportCommand,
   importCommand,
   seed,
