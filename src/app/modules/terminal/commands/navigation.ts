@@ -1,6 +1,7 @@
 import { cardTable, dirTable } from '../services/listing';
 import { LS_PAGE_SIZE, LsSort, parseSort, slicePage, SORT_WORDS, sortCards } from '../services/ls-sort';
 import { TerminalCommand } from './command';
+import { pathNames, startingWith } from './targets';
 
 export const cd: TerminalCommand = {
   name: 'cd',
@@ -22,28 +23,15 @@ export const cd: TerminalCommand = {
   notes: [
     'A bare cd goes to the root, not to a home directory as in Linux: Memos has none',
     'A directory is named by its title or by its id; if both fit, the title wins',
-    'Tab completes directory names',
+    'Tab completes directory titles and ids, level by level: French/Ve is French/Verbs',
   ],
   async run(args, ctx) {
     /** a bare cd goes to the root (there is no home directory here, unlike in Linux) */
     await ctx.terminal.cd(args.at(0) ?? '/');
   },
-  async complete(partial, ctx) {
-    const cut = partial.lastIndexOf('/') + 1;
-    const base = partial.slice(0, cut);
-    const rest = partial.slice(cut);
-    try {
-      const dir = base
-        ? await ctx.terminal.resolve(ctx.terminal.getPath(), base)
-        : ctx.terminal.getPath();
-      const dirs = await ctx.core.lsdir(dir.at(-1)?.id ?? '/', 0);
-      return dirs
-        .map((item) => item.title)
-        .filter((title) => title.startsWith(rest))
-        .map((title) => base + title);
-    } catch {
-      return [];
-    }
+  async complete(partial, ctx, before = []) {
+    if (before.length > 0) return [];
+    return await pathNames(partial, ctx);
   },
 };
 
@@ -159,7 +147,7 @@ export const ls: TerminalCommand = {
     'rotten is not the need of ask: it is not divided by coef, so 6 h late with a rest of 24 h is 25%',
     '-all takes the limit off and sorts as queue, unless -s says another order; -s alone with nothing after it is an error',
     'In the root / the cards of the whole tree are listed; in any other directory only the cards that lie in it',
-    'Directories: id, name (icon and title), sides, and prio when one of them has a priority',
+    'Directories: id, icon (a column of its own; - when the directory has none: mkdir makes it without, give one with edit <title> icon:🌎), name, sides, and prio when one of them has a priority',
     'Cards: id, one column per side (a question only side starts with ?), next (due, or in dd:hh:mm)',
     'Full cards add: rest (the planned wait, dd:hh:mm), prio, max (the longest rest allowed), coef (own growth), laps (right answers), fails (rests lost down to zero), rew (early repeats of ask r), best (the longest rest it ever had), tags and tip; - is a field that is not set',
     'Without full, prio shows only when a card on the page has a priority',
@@ -200,10 +188,10 @@ export const ls: TerminalCommand = {
     }
     if (lines.length > 0) ctx.out(lines.join('\n'));
   },
-  async complete(partial) {
+  async complete(partial, _ctx, before = []) {
     const words = ['d', 'c', 'dc', 'full', '-d', '-c', '-f', '-all', '-s'];
-    /** after `-s` the criteria are offered, with the directions */
+    /** after `-s` the criteria are offered, with the directions; ls takes no directory */
     const criteria = SORT_WORDS.flatMap((name) => [name, `${name}:asc`, `${name}:desc`]);
-    return [...words, ...criteria].filter((name) => name.startsWith(partial));
+    return startingWith(before.at(-1) === '-s' ? criteria : words, partial);
   },
 };

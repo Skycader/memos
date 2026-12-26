@@ -3,6 +3,7 @@ import { parseCardEdits, parseDirectoryEdits } from '../services/edits';
 import { sidesWarning } from '../services/move';
 import { parseSides } from '../services/sides';
 import { CommandContext, TerminalCommand } from './command';
+import { anyNames, cardNames, dirNames, pathNames, startingWith } from './targets';
 
 export const mkdir: TerminalCommand = {
   name: 'mkdir',
@@ -257,13 +258,10 @@ export const edit: TerminalCommand = {
       ].join('\n')
     );
   },
-  async complete(partial, ctx) {
-    /** only the first word is an id: after it come N:value words, which have nothing to complete */
-    if (/^\d+:/.test(partial)) return [];
-    const here = ctx.terminal.getCDI();
-    const dirs = await ctx.core.lsdir(here, 0);
-    const names = [...(await ctx.core.cardIds(here)), ...dirs.map((dir) => dir.id), ...dirs.map((dir) => dir.title)];
-    return names.filter((name) => name.startsWith(partial));
+  async complete(partial, ctx, before = []) {
+    /** only the first word is a target (a card id, a directory title or id): after it come N:value words */
+    if (before.length > 0 || /^\d+:/.test(partial)) return [];
+    return startingWith(await anyNames(ctx), partial);
   },
 };
 
@@ -295,12 +293,6 @@ async function removeDirectory(what: string, ctx: CommandContext): Promise<void>
     `Removed directory ${what} with ${inner} inner director${inner === 1 ? 'y' : 'ies'} ` +
       `and ${removed.cards} card${removed.cards === 1 ? '' : 's'}`
   );
-}
-
-/** the ids and the titles of the directories of the current directory, for Tab */
-async function directoryNames(ctx: CommandContext): Promise<string[]> {
-  const dirs = await ctx.core.lsdir(ctx.terminal.getCDI(), 0);
-  return [...dirs.map((dir) => dir.id), ...dirs.map((dir) => dir.title)];
 }
 
 export const rm: TerminalCommand = {
@@ -340,12 +332,10 @@ export const rm: TerminalCommand = {
   },
   async complete(partial, ctx, before = []) {
     /** after the flag the word is a directory, otherwise a card */
-    if (before.length === 1 && DIR_FLAGS.includes(before[0]))
-      return (await directoryNames(ctx)).filter((name) => name.startsWith(partial));
+    if (before.length === 1 && DIR_FLAGS.includes(before[0])) return startingWith(await dirNames(ctx), partial);
     if (before.length > 0) return [];
-    if (partial.startsWith('-')) return DIR_FLAGS.filter((flag) => flag.startsWith(partial));
-    const ids = await ctx.core.cardIds(ctx.terminal.getCDI());
-    return ids.filter((id) => id.startsWith(partial));
+    if (partial.startsWith('-')) return startingWith(DIR_FLAGS, partial);
+    return startingWith(await cardNames(ctx), partial);
   },
 };
 
@@ -375,8 +365,9 @@ export const rmdir: TerminalCommand = {
     if (!what || args.length !== 1) throw new Error('Usage: rmdir <title or id> (see ls)');
     await removeDirectory(what, ctx);
   },
-  async complete(partial, ctx) {
-    return (await directoryNames(ctx)).filter((name) => name.startsWith(partial));
+  async complete(partial, ctx, before = []) {
+    if (before.length > 0) return [];
+    return startingWith(await dirNames(ctx), partial);
   },
 };
 
@@ -405,7 +396,7 @@ export const mv: TerminalCommand = {
     'A directory can not go where there is a directory with the same title',
     'A card is moved even if its sides do not match the sides of the directory, but you get a warning',
     'A directory is moved with its cards and sub-directories; nothing inside it changes',
-    'Tab completes names and ids; it does not tell the first word from the second, so it offers both',
+    'Tab knows the two words: the first completes cards (ids) and directories (titles, ids) of the current directory, the second completes only directories (a path, a title or an id)',
   ],
   async run(args, ctx) {
     if (args.length !== 2) throw new Error('Usage: mv <card or directory> <directory> (see ids in ls)');
@@ -434,20 +425,11 @@ export const mv: TerminalCommand = {
     const warning = sidesWarning(sides, target.title, target.fields);
     if (warning) ctx.out(warning);
   },
-  async complete(partial, ctx) {
-    const cut = partial.lastIndexOf('/') + 1;
-    const base = partial.slice(0, cut);
-    const rest = partial.slice(cut);
-    try {
-      const dir = base ? await ctx.terminal.resolve(ctx.terminal.getPath(), base) : ctx.terminal.getPath();
-      const owner = dir.at(-1)?.id ?? '/';
-      const dirs = (await ctx.core.lsdir(owner, 0)).map((item) => item.title);
-      /** ids of cards and of directories are only offered for a word that is not a path */
-      const ids = base ? [] : [...(await ctx.core.cardIds(owner)), ...(await ctx.core.lsdir(owner, 0)).map((item) => item.id)];
-      return [...dirs, ...ids].filter((name) => name.startsWith(rest)).map((name) => base + name);
-    } catch {
-      return [];
-    }
+  async complete(partial, ctx, before = []) {
+    /** the first word is what moves (a card or a directory of here), the second is where to (a directory) */
+    if (before.length === 0) return startingWith(await anyNames(ctx), partial);
+    if (before.length === 1) return await pathNames(partial, ctx);
+    return [];
   },
 };
 

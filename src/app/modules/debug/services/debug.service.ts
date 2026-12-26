@@ -1213,8 +1213,8 @@ export class DebugService {
         );
         const lsBare = await run('ls d');
         check(
-          'ls: a directory without an icon is listed without a gap',
-          new RegExp(`${mvBare}\\s+MvBare\\s`).test(lsBare.out) && !lsBare.out.includes(`${mvBare}    MvBare`),
+          'ls: a directory without an icon shows a dash in the icon column, not an empty gap before the name',
+          new RegExp(`${mvBare}\\s+-\\s+MvBare\\s`).test(lsBare.out),
           lsBare.out
         );
         const setIcon = await run('edit MvBare icon:🌎');
@@ -1313,6 +1313,60 @@ export class DebugService {
           'rmdir: a title with spaces in backticks',
           (await run('rmdir `Rm Space`')).err === '' && (await dirIn(qoDir, 'Rm Space')) === ''
         );
+
+        /** ls shows the icon of a directory in a column of its own; a directory without one shows - */
+        await run('mkdir IcoPlain Q A');
+        await run('mkdir IcoWorld Q A');
+        await run('edit IcoWorld icon:🌎');
+        const icoLs = (await run('ls d')).out;
+        const icoRow = (title: string) => icoLs.split('\n').find((line) => line.includes(title)) ?? '';
+        check(
+          'ls: the icon of a directory is a column of its own, - when it has none',
+          /^id\s+icon\s+name\s+sides/m.test(icoLs) &&
+            /^\S+\s+🌎\s+IcoWorld\s/.test(icoRow('IcoWorld')) &&
+            /^\S+\s+-\s+IcoPlain\s/.test(icoRow('IcoPlain')) &&
+            (await run('ls d full')).out.includes('🌎') &&
+            (await run('ls')).out.includes('🌎'),
+          icoLs
+        );
+        await run('rmdir IcoPlain');
+        await run('rmdir IcoWorld');
+
+        /** Tab through the shell: a card where a card is taken, a directory where a directory is */
+        await run('mkdir TabA Q A');
+        await run('mkdir TabB Q A');
+        await run('cd TabA');
+        await run('touch tabcard one');
+        await run('cd ..');
+        const tabA = await dirIn(qoDir, 'TabA');
+        const tabCardId = (await db.card.where('owner').equals(tabA).first())?.id as string;
+        const tabHere = (await this.core.cardIds(qoDir))[0] as string | undefined;
+        check(
+          'tab: cd, rmdir, rm -rf, mv (second word), ask, stats and null complete a directory by title',
+          (await tab('cd TabA')) === 'cd TabA' &&
+            (await tabOptions('cd Tab')).length === 2 &&
+            (await tab('rmdir TabA')) === 'rmdir TabA' &&
+            (await tab('rm -rf TabA')) === 'rm -rf TabA' &&
+            (await tab('mv tabcard TabA')) === 'mv tabcard TabA' &&
+            (await tab('ask TabA')) === 'ask TabA' &&
+            (await tab('stats TabA')) === 'stats TabA' &&
+            (await tab('stats -c TabA')) === 'stats -c TabA' &&
+            (await tab('null TabA')) === 'null TabA' &&
+            (await tab('find -c TabA')) === 'find -c TabA',
+          `${await tab('mv tabcard TabA')} | ${await tab('stats -c TabA')} | ${await tab('find -c TabA')}`
+        );
+        check(
+          'tab: a directory is not offered where a card is taken, and a card not where a directory is',
+          (await tabOptions('rm Tab')).length === 0 &&
+            (await tabOptions('rmdir ' + (tabHere ?? 'zzzz'))).length === 0 &&
+            (await tabOptions(`cd ${tabCardId ?? 'zzzz'}`.slice(0, 5))).every((option) => option !== tabCardId) &&
+            (await tab('mv TabB TabA')) === 'mv TabB TabA' &&
+            (await tabOptions('stats -')).includes('-calendar') &&
+            (await tab('stats -ca')) === 'stats -calendar',
+          `${await tabOptions('stats -')}`
+        );
+        await run('rmdir TabA');
+        await run('rmdir TabB');
 
         /** rm -rf is rmdir: the same parsing, the same removal, the same message and errors */
         await run('mkdir RfA Q A');
@@ -1806,7 +1860,7 @@ export class DebugService {
           setDe.err === '' &&
             setDe.out.includes('priority: inherited -> 30') &&
             setHist.out.includes('priority: inherited -> 20') &&
-            /^id\s+name\s+sides\s+prio$/m.test(ls30.out) &&
+            /^id\s+icon\s+name\s+sides\s+prio$/m.test(ls30.out) &&
             /PrioDe\s+Q, A\s+30$/m.test(ls30.out) &&
             askFirst &&
             fullLines.some((line) => /^id\s+prio\s+question/.test(line)) &&
@@ -2426,6 +2480,64 @@ export class DebugService {
         const asideAsk = await logAsk([]);
         const asideQueue = await run('queue LogDir');
         const asideFind = await run('find #leech');
+        /** stats -c: the calendar of the review log, a month as a table, a day as bars */
+        const calNow = new Date();
+        const calToday = `${String(calNow.getDate()).padStart(2, '0')}.${String(calNow.getMonth() + 1).padStart(2, '0')}.${calNow.getFullYear()}`;
+        const calMonth = `${String(calNow.getMonth() + 1).padStart(2, '0')}.${calNow.getFullYear()}`;
+        const calDefault = (await run('stats -c LogDir')).out;
+        const calMonthOut = (await run(`stats -c -d=${calMonth} LogDir`)).out;
+        const calDay = (await run(`stats -calendar -d=${calToday} LogDir`)).out;
+        const calTotal = calMonthOut.split('\n').find((line) => line.startsWith('total')) ?? '';
+        /** the whole log of LogDir was written today, so the plain `today` row is the total of the month and of the day */
+        const calToday1 = (await run('stats LogDir')).out.split('\n').find((line) => line.startsWith('today')) ?? '';
+        const [, tRight, tWrong, tFail, tAcc, tPost] = calToday1.split(/\s+/);
+        const tAll = Number(tRight) + Number(tWrong) + Number(tFail);
+        const dash = (value: string | number) => (Number(value) === 0 ? '-' : String(value));
+        const calCells = calTotal.split(/\s+/);
+        check(
+          'stats -c: this month by days, the caption says what is repeated, the same as -d=MM.YYYY',
+          calDefault === calMonthOut &&
+            calDefault.includes('repeated = right + wrong + fail') &&
+            /^date\s+day\s+repeated\s+right\s+wrong\s+fail\s+accuracy\s+postponed$/m.test(calDefault) &&
+            calDefault.split('\n').some((line) => line.startsWith(calToday)) &&
+            tAll > 0 &&
+            calCells.join(' ') ===
+              ['total', dash(tAll), dash(tRight), dash(tWrong), dash(tFail), tAcc, dash(tPost)].join(' '),
+          `${calTotal} / ${calToday1}`
+        );
+        check(
+          'stats -c -d=DD.MM.YYYY: a day as bars by the hour and the total of the day',
+          calDay.includes(calToday) &&
+            calDay.split('\n').filter((line) => /^\d\d:00 /.test(line)).length === 24 &&
+            calDay.includes('█') &&
+            calDay.includes(
+              `Repeated on ${calToday}: ${tAll} (${tRight} right, ${tWrong} wrong, ${tFail} fail, ${tAcc} accuracy), ${tPost} postponed`
+            ),
+          calDay
+        );
+        const calBad = [
+          (await run('stats -c -d=13.2026')).err,
+          (await run('stats -c -d=31.04.2026')).err,
+          (await run('stats -d=07.2026')).err,
+          (await run('stats -c -d=xx')).err,
+          (await run('stats -z')).err,
+        ];
+        check(
+          'stats -c: a bad date, a date without -c and an unknown flag are errors that say why',
+          calBad[0].includes('month is from 01 to 12') &&
+            calBad[1].includes('April 2026 has 30 days') &&
+            calBad[2].includes('needs the calendar') &&
+            calBad[3].includes('Bad date') &&
+            calBad[4].includes('Unknown option'),
+          calBad.join(' | ')
+        );
+        check(
+          'stats: the plain stats ends with the hint that stats -c exists, the table is as before',
+          logStats.includes('More: stats -c') &&
+            logStats.includes('stats -c -d=DD.MM.YYYY') &&
+            /^period\s+right\s+wrong/m.test(logStats),
+          logStats
+        );
         const asideStats = (await run('stats LogDir')).out;
         check(
           'leech: a card put aside is not asked and not in the queue; find #leech finds it; stats counts it',

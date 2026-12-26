@@ -18,15 +18,19 @@ const TIP_WIDTH = 24;
 const caption = (title: string) => ` * ${title}`;
 
 /**
- * Directories: id, name (icon and title), sides, and the priority when any of them has one
+ * Directories: id, icon, name (the title), sides, and the priority when any of them has one.
+ * The icon has a column of its own, always there, `-` when the directory has none (`mkdir` makes
+ * a directory without an icon, `edit <title> icon:🌎` gives one): it is the same in the plain
+ * and in the full listing
  * @param full the priority column is always there
  */
 export function dirTable(dirs: Directory[], full = false): string[] {
   const withPriority = full || dirs.some((dir) => dir.priority !== undefined);
-  const head = ['id', 'name', 'sides', ...(withPriority ? ['prio'] : [])];
+  const head = ['id', 'icon', 'name', 'sides', ...(withPriority ? ['prio'] : [])];
   const rows = dirs.map((dir) => [
     dir.id,
-    `${dir.icon ? dir.icon + ' ' : ''}${dir.title}`,
+    dir.icon || NONE,
+    dir.title,
     dir.fields.join(', ') || NONE,
     ...(withPriority ? [dir.priority === undefined ? NONE : String(dir.priority)] : []),
   ]);

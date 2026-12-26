@@ -227,6 +227,19 @@ there is no command to edit it, and `null` does not touch it. `laps`, `fails` an
 `all`: right, wrong, fail, accuracy, postponed, and how many answers were given after a tip (columns `period right wrong fail accuracy postponed tip`). An attempt is
 an answer (right, wrong or a start over); `accuracy = right / attempts`, and postponing is not an attempt. The last line
 counts the cards, the leeches and the cards put aside. Code: `repeat/stats.ts` (pure).
+**`stats -c` / `stats -calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure). Without `-d` it is the
+current month: a table `date day repeated right wrong fail accuracy postponed`, a row per day (empty days too, zeros as `-`)
+and a `total` row. `-d=MM.YYYY` picks another month; `-d=DD.MM.YYYY` is one day, as 24 bars by the hour (`█`, the busiest
+hour is the full bar) and a line `Repeated on <date>: N (...)`. **What is "repeated":** `right + wrong + fail`, the attempts
+of the log, as in `stats`; a card answered three times in a day counts three, postponing has its own column. The caption
+of every table says so. Days are local days. `-d` without `-c`, a date that does not exist (`13.2026`, `31.04.2026`), an
+unknown flag, two paths and `-d` twice are errors. The plain `stats` ends with a line that tells `stats -c` exists.
+
+**`ls` and the icon.** The table of directories has the columns `id icon name sides` (`prio` when one has a priority). The
+icon is a column of its own and is always there: `-` when the directory has none (`mkdir` makes it without an icon;
+`edit <title> icon:🌎` gives one), so an empty icon is never a silent gap in front of the title.
+
+
 
 **The order of the sides.** There is one repetition mode, `ask` with typed answers (`ask flip` was removed by the owner on
 2026-12-24 and does not come back). The side to type is **never random**: the card walks every ordered pair `(shown > typed)`
@@ -337,10 +350,22 @@ focusing the input would drop the selection. The line with the prompt is a `div`
 for the same reason (a label hands the focus to its input on every click). If you start typing
 while nothing is focused, the keys go to the input; shortcuts with Ctrl, Cmd or Alt are left alone.
 
-Tab completes the command name, or the last word through the command's `complete`. A name typed
-in full wins over longer ones (`rm` + Tab gives `rm `, not a list with `rmdir`), and `rm <Tab>` /
-`rmdir <Tab>` complete the id of a card / the id or title of a directory in the current directory
-(`rm -rf <Tab>`, also `-fr` and `-r`, completes directories too: `complete(partial, ctx, before)` gets the words typed before the last one):
-`fo` -> `font `, `font J` -> `font JetBrainsMono`, `cd Su` -> ``cd `Sub Dir` `` (in backticks when the
+Tab completes the command name, or the last word through the command's `complete(partial, ctx, before)`:
+`before` is the words typed between the command name and the last word, so a command knows the position
+(`rm -rf <Tab>`, the second word of `mv`, the word after `find -c`). A name typed in full wins over longer ones
+(`rm` + Tab gives `rm `, not a list with `rmdir`). What each command offers (the helpers are in `commands/targets.ts`; a
+directory is a title or an id, a card an id, both are those of the current directory unless a path is typed):
+
+| Command | Offers |
+| --- | --- |
+| `cd`, `queue` (`que`), `ask`, `stats` | directories only, as a path level by level (`French/Ve` -> `French/Verbs`), by title or id; `queue` also `full`, `ask` also `r`, `random`, `max`, `stats` also `-c`, `-calendar`, `-d=` |
+| `rmdir`, `rm -rf`, `-fr`, `-r` | directories (title, id) |
+| `rm` | cards (id); after `-` the flags |
+| `edit`, `null`, `nullify` | the first word: a card (id) or a directory (title, id); the `N:value` words are not completed |
+| `mv` | the first word: a card or a directory of here; the second: a directory, as a path |
+| `find` | `-c`, `-f`; after `-c` a directory (path, title, id); the text is not completed |
+| `ls` | its own words (`d`, `c`, `full`, `-all`, `-s`, ...), after `-s` the criteria; never a directory or a card |
+
+Examples: `fo` -> `font `, `font J` -> `font JetBrainsMono`, `cd Su` -> ``cd `Sub Dir` `` (in backticks when the
 name has spaces). When several options fit, the common part is filled in and the options are
 listed under the line. `test` checks all of this.

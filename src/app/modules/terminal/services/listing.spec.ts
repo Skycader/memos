@@ -2,6 +2,7 @@ import { Card, Directory } from '../../database/services/db';
 import { DAY, HOUR, MINUTE } from '../../repeat/schedule';
 import { lsOptions } from '../commands/navigation';
 import { cardTable, dirTable, nextCell } from './listing';
+import { cellWidth } from './table';
 
 describe('listing', () => {
   const NOW = 1000000000000;
@@ -91,12 +92,34 @@ describe('listing', () => {
   });
 
   describe('dirTable', () => {
-    it('lists id, name with the icon, and the sides', () => {
+    it('lists id, the icon in a column of its own, the name, and the sides', () => {
       const lines = dirTable([dir(), dir({ id: 'zz', icon: '', title: 'Bare', fields: [] })]);
       expect(lines[0]).toBe(' * Directories');
-      expect(lines[2]).toBe('id    name       sides');
-      expect(lines[4]).toBe('kT9p  🇫🇷 French  Original, Translation');
-      expect(lines[5]).toBe('zz    Bare       -');
+      expect(lines[2]).toMatch(/^id\s+icon\s+name\s+sides$/);
+      expect(lines[4]).toMatch(/^kT9p\s+🇫🇷\s+French\s+Original, Translation$/);
+      expect(lines[5]).toMatch(/^zz\s+-\s+Bare\s+-$/);
+    });
+
+    it('the icon is visible: a column that is always there, a dash when the directory has none', () => {
+      const none = dirTable([dir({ icon: '' })]);
+      expect(none[2]).toContain('icon');
+      expect(none[4]).toMatch(/^kT9p\s+-\s+French\s/);
+      const full = dirTable([dir({ icon: '🌎' })], true);
+      expect(full[2]).toMatch(/^id\s+icon\s+name\s+sides\s+prio$/);
+      expect(full[4]).toContain('🌎');
+      expect(dirTable([dir({ icon: '🌎' })])[4]).toContain('🌎');
+    });
+
+    it('the icon is not glued to the title, and the columns stay aligned for icons of any width', () => {
+      const lines = dirTable([
+        dir({ id: 'a1', icon: '🌎', title: 'World' }),
+        dir({ id: 'b2', icon: '', title: 'Plain' }),
+        dir({ id: 'c3', icon: '🇫🇷', title: 'French' }),
+      ]);
+      expect(lines[4]).not.toContain('🌎 World');
+      const nameAt = (line: string, title: string) => cellWidth(line.slice(0, line.indexOf(title)));
+      expect(nameAt(lines[4], 'World')).toBe(nameAt(lines[5], 'Plain'));
+      expect(nameAt(lines[5], 'Plain')).toBe(nameAt(lines[6], 'French'));
     });
 
     it('shows prio only when a directory has one, and always in full', () => {

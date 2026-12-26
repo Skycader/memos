@@ -15,12 +15,23 @@ import {
   succeed,
 } from '../../repeat/schedule';
 import { CardView, Chip, CommandContext, TerminalCommand } from './command';
-import { cd } from './navigation';
 import { LEECH_TAG } from '../../repeat/meta';
 import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
 import { chooseAudit, isAuditWord, parseAudit } from '../../repeat/audit';
 import { percent, periods } from '../../repeat/stats';
+import {
+  CALENDAR_HINT,
+  currentMonth,
+  dayBars,
+  MONTH_HEAD,
+  monthCaption,
+  monthCells,
+  monthRows,
+  monthTotal,
+  parseStatsArgs,
+} from '../../repeat/calendar';
 import { renderTable } from '../services/table';
+import { anyNames, pathNames, startingWith } from './targets';
 
 /** the commands of the mode, `/help` first; Tab completes them */
 const MODE_COMMANDS = ['/help', '/postpone', '/nullify', '/same', '/tip', '/exit'];
@@ -237,9 +248,10 @@ export const queue: TerminalCommand = {
     if (limit > 0 && due.length > 0) ctx.out(queueTable(due, limit, now, priorities));
     if (aside > 0) ctx.out(`${aside} card${aside === 1 ? ' is' : 's are'} put aside (suspended), see ls full`);
   },
-  async complete(partial, ctx) {
-    const words = ['full'].filter((name) => name.startsWith(partial));
-    return [...words, ...(await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx))];
+  async complete(partial, ctx, before = []) {
+    /** `full` or a number first, a directory last (a path is the last word of the line) */
+    const words = before.includes('full') ? [] : startingWith(['full'], partial);
+    return [...words, ...(await pathNames(partial, ctx))];
   },
 };
 
@@ -302,11 +314,10 @@ export const nullifyCommand: TerminalCommand = {
     const done = await ctx.core.rescheduleMany(cards, nullify(now), true);
     ctx.out(`Nullified ${done} card${done === 1 ? '' : 's'} under ${what}`);
   },
-  async complete(partial, ctx) {
-    const here = ctx.terminal.getCDI();
-    const dirs = await ctx.core.lsdir(here, 0);
-    const names = [...(await ctx.core.cardIds(here)), ...dirs.map((dir) => dir.id), ...dirs.map((dir) => dir.title)];
-    return names.filter((name) => name.startsWith(partial));
+  async complete(partial, ctx, before = []) {
+    /** one target: a card (id) or a directory (title, id) of the current directory */
+    if (before.length > 0) return [];
+    return startingWith(await anyNames(ctx), partial);
   },
 };
 
@@ -427,40 +438,72 @@ export const ask: TerminalCommand = {
       { text: `${left} left`, kind: left > 0 ? 'plain' : 'dim', icon: 'left' },
     ]);
   },
-  async complete(partial, ctx) {
-    const words = ['r', 'random', 'max'].filter((name) => name.startsWith(partial) && partial !== '');
-    return [...words, ...(await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx))];
+  async complete(partial, ctx, before = []) {
+    /** `ask [path]`: the first word may be r/random (the audit), after it max, then a path last */
+    const audit = isAuditWord(before[0]);
+    const words = audit
+      ? before.includes('max') ? [] : startingWith(['max'], partial)
+      : before.length === 0 ? startingWith(['r', 'random'], partial) : [];
+    /** plain ask takes one path; ask r a path after its words */
+    const withPath = audit || before.length === 0;
+    return [...(partial === '' ? [] : words), ...(withPath ? await pathNames(partial, ctx) : [])];
   },
 };
 
 export const stats: TerminalCommand = {
   name: 'stats',
   group: 'repeat',
-  usage: 'stats [path]',
-  description: 'how the repetition went: today, 7 days, all the time',
+  usage: 'stats [-c|-calendar] [-d=MM.YYYY|-d=DD.MM.YYYY] [path]',
+  description: 'how the repetition went: today, 7 days, all the time; -c by days of a month',
   why:
     'Reads the review log (every answer, wrong answer and postponing of ask) and prints how many cards were ' +
     'answered right and wrong, the share of right answers, and how many were given after a tip. ' +
+    'With -c it is a calendar: a table of the days of a month, or the bars of one day. ' +
     'Only reads: nothing is changed.',
   examples: [
     'stats  # the cards of this directory and of the ones below it',
     'stats French  # only French',
     'stats /  # everything',
+    'stats -c  # this month, a row per day',
+    'stats -calendar French  # the same, only French',
+    'stats -c -d=07.2026  # July 2026',
+    'stats -c -d=22.03.2026  # one day, 22 March 2026: bars by the hour and the total',
   ],
   notes: [
     'An attempt is an answer: right (also /same), wrong or a start over (/nullify); postponing is not an attempt',
     'accuracy = right / all attempts; a card answered right after two wrong answers is 1 right and 2 wrong',
     'today is since midnight, 7 days is today and the six days before it',
     'It also says how many cards are leeches (put aside after 8 start-overs)',
+    '-c (or -calendar) is the calendar; the days are local days. repeated = right + wrong + fail: the answers of the review log, a card answered three times counts three; postponing has its own column and is not repeated',
+    '-d=MM.YYYY is a month (a table, a row per day, empty days too, and a total); -d=DD.MM.YYYY is a day (bars by the hour and the total); without -d it is the current month. -d needs -c; a date that does not exist (13.2026, 31.04.2026) is an error',
+    'The path is the same as in the plain stats: the cards under it, the current directory by default',
   ],
   async run(args, ctx) {
-    if (args.length > 1) throw new Error('Usage: stats [path]');
+    const parsed = parseStatsArgs(args);
     const here = ctx.terminal.getPath();
-    const target = args.length === 1 ? await ctx.terminal.resolve(here, args[0]) : here;
+    const target = parsed.path !== undefined ? await ctx.terminal.resolve(here, parsed.path) : here;
     const owner = target.at(-1)?.id ?? '/';
     const cards = await ctx.core.cardsUnder(owner);
     const log = await ctx.core.reviews(0, cards.map(({ card }) => card.id));
     const now = Date.now();
+
+    if (parsed.calendar) {
+      const date = parsed.date ?? currentMonth(now);
+      if (date.kind === 'day') {
+        ctx.out(dayBars(log, date.year, date.month, date.day).join('\n'));
+        return;
+      }
+      const rows = monthRows(log, date.year, date.month);
+      const table = renderTable(
+        MONTH_HEAD,
+        [...rows.map(monthCells), monthCells(monthTotal(rows))],
+        ['l', 'l', 'r', 'r', 'r', 'r', 'r', 'r']
+      );
+      /** the rule of the table is the line before the rows: the total stands after its own rule */
+      const total = table.pop() as string;
+      ctx.out([monthCaption(date.year, date.month), '', ...table, '─'.repeat(total.length), total].join('\n'));
+      return;
+    }
 
     const rows = periods(log, now).map((row) => [
       row.name,
@@ -483,10 +526,17 @@ export const stats: TerminalCommand = {
         ...table,
         '',
         `${cards.length} card${cards.length === 1 ? '' : 's'}, ${leeches} leech${leeches === 1 ? '' : 'es'}, ${aside} put aside`,
+        '',
+        CALENDAR_HINT,
       ].join('\n')
     );
   },
-  async complete(partial, ctx) {
-    return await (cd.complete as NonNullable<typeof cd.complete>)(partial, ctx);
+  async complete(partial, ctx, before = []) {
+    /** the month of -d= is typed by the user: only the flags and the one path are offered */
+    if (partial.startsWith('-')) return startingWith(['-c', '-calendar', '-d='], partial);
+    if (before.at(-1) === '-d') return [];
+    /** one path at most: a path that is already typed is not offered twice */
+    const typedPath = before.some((word) => !word.startsWith('-'));
+    return typedPath ? [] : await pathNames(partial, ctx);
   },
 };

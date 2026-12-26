@@ -2,6 +2,7 @@ import { Card } from '../../database/services/db';
 import { normalizeTag } from '../../repeat/meta';
 import { TerminalCommand } from './command';
 import { cardTable } from '../services/listing';
+import { pathNames, startingWith } from './targets';
 
 const FIND_USAGE = 'Usage: find [-c <directory>]... [-f] <text>';
 
@@ -104,7 +105,11 @@ export const find: TerminalCommand = {
     lines.push('', `Found ${found.length} card${found.length === 1 ? '' : 's'}`);
     ctx.out(lines.join('\n'));
   },
-  async complete(partial) {
-    return ['-c'].filter((name) => name.startsWith(partial));
+  async complete(partial, ctx, before = []) {
+    /** after -c comes a directory: a path, a title or an id */
+    if (before.at(-1) === '-c') return await pathNames(partial, ctx);
+    /** the options stand before the text: once the text began there is nothing to complete */
+    const optionsOnly = before.every((word, at) => word === '-f' || word === '-c' || before[at - 1] === '-c');
+    return optionsOnly ? startingWith(['-c', '-f'], partial) : [];
   },
 };
