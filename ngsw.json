@@ -1,0 +1,123 @@
+{
+  "configVersion": 1,
+  "timestamp": 1798361942790,
+  "index": "https://skycader.github.io/memos/index.html",
+  "assetGroups": [
+    {
+      "name": "app",
+      "installMode": "prefetch",
+      "updateMode": "prefetch",
+      "cacheQueryOptions": {
+        "ignoreVary": true
+      },
+      "urls": [
+        "https://skycader.github.io/memos/favicon.ico",
+        "https://skycader.github.io/memos/index.html",
+        "https://skycader.github.io/memos/main-EA36EBEL.js",
+        "https://skycader.github.io/memos/manifest.webmanifest",
+        "https://skycader.github.io/memos/polyfills-LZBJRJJE.js",
+        "https://skycader.github.io/memos/styles-EPQWHKK6.css"
+      ],
+      "patterns": []
+    },
+    {
+      "name": "assets",
+      "installMode": "lazy",
+      "updateMode": "prefetch",
+      "cacheQueryOptions": {
+        "ignoreVary": true
+      },
+      "urls": [
+        "https://skycader.github.io/memos/assets/fonts/JetBrainsMono-Regular.ttf",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.0.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.1.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.10.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.2.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.3.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.4.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.5.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.6.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.7.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.8.woff2",
+        "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.9.woff2",
+        "https://skycader.github.io/memos/assets/fonts/README.md",
+        "https://skycader.github.io/memos/assets/icons/icon-128x128.png",
+        "https://skycader.github.io/memos/assets/icons/icon-144x144.png",
+        "https://skycader.github.io/memos/assets/icons/icon-152x152.png",
+        "https://skycader.github.io/memos/assets/icons/icon-192x192.png",
+        "https://skycader.github.io/memos/assets/icons/icon-384x384.png",
+        "https://skycader.github.io/memos/assets/icons/icon-512x512.png",
+        "https://skycader.github.io/memos/assets/icons/icon-72x72.png",
+        "https://skycader.github.io/memos/assets/icons/icon-96x96.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-128x128.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-144x144.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-152x152.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-192x192.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-384x384.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-512x512.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-72x72.png",
+        "https://skycader.github.io/memos/assets/icons2/icon-96x96.png",
+        "https://skycader.github.io/memos/assets/svg/warning.svg"
+      ],
+      "patterns": []
+    }
+  ],
+  "dataGroups": [],
+  "hashTable": {
+    "https://skycader.github.io/memos/assets/fonts/JetBrainsMono-Regular.ttf": "50fc729787e6133b511444b185c7397bd3ccd3da",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.0.woff2": "7b89019532b491a7c88a07a6d2685840e195464a",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.1.woff2": "07ddbbc726be2354dda53099176d23e0c7ebdb02",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.10.woff2": "2d7a345b76d513329d10605a39da405eaaede6af",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.2.woff2": "14fde8e48b01412dcbe8d96f5209460678ff15f8",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.3.woff2": "f14364b3ae06ed2cd3c47508da8c7371ad635e8e",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.4.woff2": "4f704deaef016ce3ea73752edf697095818d460e",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.5.woff2": "37fc25f75b56afbfd65540b764f15010cf6e29e5",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.6.woff2": "77f8f3a97ff0e0d30f253056c3b702ede70c679d",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.7.woff2": "bbaff0fd2719c373017eacb2d0c3ffd82371fa02",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.8.woff2": "f500b07e1fe1d9dd7d0ab834ade94d68304a938b",
+    "https://skycader.github.io/memos/assets/fonts/NotoColorEmoji.9.woff2": "f12a5641ed323578d9344cefb8dd77adaa758e8b",
+    "https://skycader.github.io/memos/assets/fonts/README.md": "40e0c1c944d98c383174fae5766daf591c1e23a6",
+    "https://skycader.github.io/memos/assets/icons/icon-128x128.png": "f912963bdc6d5a38d8f1dd0afbaab2ce8d657acb",
+    "https://skycader.github.io/memos/assets/icons/icon-144x144.png": "b155fd5f2fd5d2ea7760721063003c4cd95fd783",
+    "https://skycader.github.io/memos/assets/icons/icon-152x152.png": "eae6e0f0c8afb8aaae339e2a569b43e9238e5e6c",
+    "https://skycader.github.io/memos/assets/icons/icon-192x192.png": "15c4180454633880d98674aa7394656196c91584",
+    "https://skycader.github.io/memos/assets/icons/icon-384x384.png": "94a915751ef6c9282df9aea405ad679230631814",
+    "https://skycader.github.io/memos/assets/icons/icon-512x512.png": "1de182f76f7329dfa8f9fcdd1fdcdd695bea6a99",
+    "https://skycader.github.io/memos/assets/icons/icon-72x72.png": "aa88a6096bd973be7f6d7a5489bfa6bc2463f8c4",
+    "https://skycader.github.io/memos/assets/icons/icon-96x96.png": "7fb8f59c30ce2ff12c700321a0b39e14b3dc8f95",
+    "https://skycader.github.io/memos/assets/icons2/icon-128x128.png": "b1f06c7d714abb4a0cc4d1f7c954feb26826e4c4",
+    "https://skycader.github.io/memos/assets/icons2/icon-144x144.png": "96a0d629765c1bc85d9263c6bc83094ca776d267",
+    "https://skycader.github.io/memos/assets/icons2/icon-152x152.png": "b1fbbee3902eb96a7658e3bb006f31f78ca5a44c",
+    "https://skycader.github.io/memos/assets/icons2/icon-192x192.png": "e4211163bf0911688fbfb80278d8ff4d2f77691d",
+    "https://skycader.github.io/memos/assets/icons2/icon-384x384.png": "329749cd6393768d3131ed6304c136b1ca05f2fd",
+    "https://skycader.github.io/memos/assets/icons2/icon-512x512.png": "559d9c4318b45a1f2b10596bbb4c960fe521dbcc",
+    "https://skycader.github.io/memos/assets/icons2/icon-72x72.png": "279825a1ac4377032ae996a1832c641e33ccf1b6",
+    "https://skycader.github.io/memos/assets/icons2/icon-96x96.png": "592885efcbfee27e5e20be4fa3043589390d2740",
+    "https://skycader.github.io/memos/assets/svg/warning.svg": "688d82a4acd8cdafb2fdb4dfb37a1f9741e91644",
+    "https://skycader.github.io/memos/favicon.ico": "6647e988076e807d9be177f82c6571a56915f9e0",
+    "https://skycader.github.io/memos/index.html": "2429b94ee0321f764810c40f743f7f1568e60770",
+    "https://skycader.github.io/memos/main-EA36EBEL.js": "e22375c458ba968e69117b67d5003a36d3a34210",
+    "https://skycader.github.io/memos/manifest.webmanifest": "233920cc7361f9b810fedd7789d4451323780454",
+    "https://skycader.github.io/memos/polyfills-LZBJRJJE.js": "fda1c82c5c620f1fa442f687b3df45a037f6fcc9",
+    "https://skycader.github.io/memos/styles-EPQWHKK6.css": "a2ccb7e095d8a56402252ab97ce157a849b4934e"
+  },
+  "navigationUrls": [
+    {
+      "positive": true,
+      "regex": "^\\/.*$"
+    },
+    {
+      "positive": false,
+      "regex": "^\\/(?:.+\\/)?[^/]*\\.[^/]*$"
+    },
+    {
+      "positive": false,
+      "regex": "^\\/(?:.+\\/)?[^/]*__[^/]*$"
+    },
+    {
+      "positive": false,
+      "regex": "^\\/(?:.+\\/)?[^/]*__[^/]*\\/.*$"
+    }
+  ],
+  "navigationRequestStrategy": "performance"
+}
