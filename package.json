@@ -2,11 +2,25 @@
   "name": "memos",
   "version": "0.0.0",
   "scripts": {
-    "ng": "ng",
-    "start": "ng serve --port=3500",
+    "start": "ntl -d -s 20 --exclude start ng",
+    "serve": "ng serve --port=3500",
     "build": "ng build",
     "watch": "ng build --watch --configuration development",
-    "test": "ng test"
+    "test": "ng test",
+    "test:headless": "ng test --watch=false --browsers=ChromeHeadless",
+    "typecheck": "tsc -p tsconfig.app.json --noEmit",
+    "ng": "ng"
+  },
+  "ntl": {
+    "descriptions": {
+      "serve": "Start dev server on http://localhost:3500",
+      "build": "Production build",
+      "watch": "Build in watch mode (development)",
+      "test": "Run unit tests (Karma, watch mode)",
+      "test:headless": "Run unit tests once in headless Chrome",
+      "typecheck": "Type-check the app (tsc --noEmit)",
+      "ng": "Run Angular CLI directly"
+    }
   },
   "private": true,
   "dependencies": {
@@ -40,6 +54,7 @@
     "karma-coverage": "~2.2.0",
     "karma-jasmine": "~5.1.0",
     "karma-jasmine-html-reporter": "~2.1.0",
+    "ntl": "^5.1.0",
     "typescript": "~5.2.2"
   }
 }

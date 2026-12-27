@@ -2782,7 +2782,7 @@ export class DebugService {
           audHelp.includes('ask -r [--max[:N]] [--count:N] [path]') &&
             audHelp.includes('review') &&
             (await shell.capture('ask --random AudDir', ['/exit'])).err === '' &&
-            /\brew\b/.test(audLs),
+            /\brev\b/.test(audLs),
           audLs
         );
         await run('rmdir AudDir');
