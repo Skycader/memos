@@ -210,7 +210,7 @@ export const font: TerminalCommand = {
   ],
   notes: [
     'A bare name or --text: changes the text only; the emoji font changes only with --emoji:. The name is after a colon; --text=Name is an error that says so',
-    'default is the standard choice for both: the browser monospace font for the text, NotoColorEmoji for the emoji',
+    'Defaults: JetBrainsMono for text, NotoColorEmoji for emoji. `default` for text means the browser monospace font; `default` for emoji means NotoColorEmoji',
     'NotoColorEmoji is a file of the app (assets/fonts, SIL OFL), so the emoji look the same on every system; system uses the emoji of the system',
     'Tab completes the flags and the names after them',
   ],

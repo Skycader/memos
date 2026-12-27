@@ -80,7 +80,7 @@ context: |
   isIcon); a title has 2+ characters, only letters, digits, single spaces, - and _ (no /, ., .., emoji, special
   characters), checked by mkdir and by edit name:. Old directories and imports are not checked.
   `font [<name>] [--text:<name>] [--emoji:<name>]`: two fonts, text (default, JetBrainsMono) and emoji
-  (NotoColorEmoji = the bundled assets/fonts/NotoColorEmoji.N.woff2, 11 files of 2 MB cut by unicode-range, OFL, the default; system); a bare name changes
+  (NotoColorEmoji = the bundled assets/fonts/NotoColorEmoji.N.woff2, 11 files of 2 MB cut by unicode-range, OFL). Defaults: text JetBrainsMono, emoji NotoColorEmoji; `--text:default` = browser monospace, `--emoji:default` = NotoColorEmoji, `--emoji:system` = system emoji; a bare name changes
   the text only. Twemoji was dropped by the owner. CSS: --font-text, --font-emoji, data-font, data-emoji.
   The prompt draws the path as chips: `╭─axl@memos / (🌎 Languages) / (🇩🇪 German)`, a round faint gray chip per directory with
   its icon (terminal/services/prompt.ts, pathParts); the text is selectable; a run line keeps the path of its moment;

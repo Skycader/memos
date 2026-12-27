@@ -36,7 +36,7 @@ export class FontService {
    * Works like the theme: the font is a data-font attribute on <html>,
    * the CSS variable --font does the rest, and the choice is remembered
    */
-  public current: Font = 'default';
+  public current: Font = 'JetBrainsMono';
 
   /** Font of the emoji (data-emoji on <html>), remembered as `memos.emoji` */
   public emoji: EmojiFont = EMOJI_DEFAULT;
@@ -145,10 +145,10 @@ export class FontService {
 
   private load(): Font {
     try {
-      return this.find(localStorage.getItem(STORAGE_KEY) ?? undefined) ?? 'default';
+      return this.find(localStorage.getItem(STORAGE_KEY) ?? undefined) ?? 'JetBrainsMono';
     } catch {
       /** no storage: the default */
-      return 'default';
+      return 'JetBrainsMono';
     }
   }
 }

@@ -14,7 +14,7 @@ export class ThemeService {
    * Colors live in CSS variables (see styles.scss), the theme is just
    * a data-theme attribute on <html>, remembered between sessions
    */
-  public current: Theme = 'light';
+  public current: Theme = 'dark';
 
   constructor(@Inject(DOCUMENT) private document: Document) {
     this.apply(this.load());
@@ -48,6 +48,6 @@ export class ThemeService {
     } catch {
       /** no storage: fall through to the default */
     }
-    return 'light';
+    return 'dark';
   }
 }
