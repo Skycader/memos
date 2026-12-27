@@ -2917,15 +2917,18 @@ export class DebugService {
         const stEmpty = (await run('status StEmpty')).out;
         const stBad = [(await run('status -x')).err, (await run('status LogDir StEmpty')).err];
         check(
-          'status: the dashboard of LogDir has the title, the icons, the bars and reviewed = right + fail, without wrong',
+          'status: the dashboard of LogDir has the title, the icons, the bars, cards left today, children with the weakest and reviewed = right + fail, without wrong',
           stLines[0] === '  Status \u2014 LogDir' &&
             stLine('\u23f0\ufe0e Next').length > 0 &&
             stLine('\u2630 Today') ===
               `\u2630 Today      \u2750 ${Number(tRight) + Number(tFail)} reviewed (${tRight} right, ${tFail} fail, ${tPost} postponed)` &&
-            /^ {2}Due {10}\d+ \/ \d+ cards?$/m.test(stOut) &&
+            /^ {2}\u231b\ufe0e Due {8}\d+ \/ \d+ cards?$/m.test(stOut) &&
+            /^ {15}\u2750 \d+ cards? left today \(\d+ due now, \d+ later\)$/m.test(stOut) &&
             /^ {15}[\u25b0\u25b1]{10} \d+%$/m.test(stOut) &&
-            /^ {2}Integrity {4}\d+%  \(safe \d+:\d\d:\d\d \/ total \d+:\d\d:\d\d\)$/m.test(stOut) &&
+            /^ {2}\u2b22 Integrity {2}\d+%  \(safe \d+:\d\d:\d\d \/ total \d+:\d\d:\d\d\)$/m.test(stOut) &&
             /^ {15}[\u25b0\u25b1]{10}  at risk \d+:\d\d:\d\d$/m.test(stOut) &&
+            /^ {2}\u2b1f Children {3}\d+ \/ \d+ cards? \(rest < 10h\)$/m.test(stOut) &&
+            /^ {15}[\u25b0\u25b1]{10} \d+%(  weakest: \S+ \d+:\d\d:\d\d \(\d+ fails?\))?$/m.test(stOut) &&
             !/wrong|NaN/.test(stOut),
           stOut
         );
@@ -2933,7 +2936,10 @@ export class DebugService {
           'status: an empty directory is 0 / 0 cards, integrity 100%, nothing to wait for, no NaN',
           stEmpty.includes('0 / 0 cards') &&
             stEmpty.includes('no cards to wait for') &&
-            stEmpty.includes('Integrity    100%') &&
+            stEmpty.includes('Integrity  100%') &&
+            stEmpty.includes('\u2750 0 cards left today (0 due now, 0 later)') &&
+            stEmpty.includes('Children   0 / 0 cards (rest < 10h)') &&
+            !stEmpty.includes('weakest') &&
             stEmpty.includes('\u2750 0 reviewed (0 right, 0 fail, 0 postponed)') &&
             !stEmpty.includes('NaN'),
           stEmpty

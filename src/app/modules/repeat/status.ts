@@ -1,6 +1,6 @@
 import { Review } from '../database/services/db';
 import { cellWidth } from '../terminal/services/table';
-import { formatSpan, intervalOf, Schedule } from './schedule';
+import { formatSpan, HOUR, intervalOf, Schedule } from './schedule';
 import { startOfDay, summarize } from './stats';
 
 /**
@@ -21,8 +21,22 @@ export const BAR_WIDTH = 10;
 const FULL = '▰';
 const EMPTY = '▱';
 
+/**
+ * A child is an active card whose rest (`next - prev`) is shorter than this: a card that is still young, so the base is not
+ * stable yet. A new card has no rest at all (0), so it is a child. Exactly this long is not a child
+ */
+export const CHILD_INTERVAL_MS = 10 * HOUR;
+
 /** what the dashboard needs of a card */
-export type StatusCard = Schedule & { spec?: { suspended?: boolean } };
+export type StatusCard = Schedule & { id?: string; spec?: { suspended?: boolean; fails?: number; born?: number } };
+
+/** the weakest active card: the shortest rest */
+export interface Weakest {
+  id: string;
+  /** its rest, ms */
+  interval: number;
+  fails: number;
+}
 
 export interface Status {
   /** the cards in the scope, those put aside too */
@@ -40,6 +54,35 @@ export interface Status {
   totalPower: number;
   /** the same of the cards that are due now, ms */
   atRiskPower: number;
+  /** active cards that are not due yet but become due before the local day ends: now < next <= 23:59:59.999 */
+  laterToday: number;
+  /** the active cards with a rest shorter than CHILD_INTERVAL_MS */
+  children: number;
+  /** the active card with the shortest rest; undefined when no card is active */
+  weakest?: Weakest;
+}
+
+/** the last moment of the local day of `now` */
+export function endOfDay(now: number): number {
+  const date = new Date(now);
+  date.setHours(23, 59, 59, 999);
+  return date.getTime();
+}
+
+/**
+ * The weakest of the cards: the shortest rest; with equal rests more fails, then the older one (the smaller born, a card
+ * without it goes after the ones that have it), then the smaller id
+ */
+export function weakestOf(cards: StatusCard[]): Weakest | undefined {
+  /** no born is the youngest: it goes after every card that has one (no Infinity - Infinity) */
+  const born = (card: StatusCard) => card.spec?.born ?? Number.MAX_SAFE_INTEGER;
+  const order = (a: StatusCard, b: StatusCard): number =>
+    intervalOf(a) - intervalOf(b) ||
+    (b.spec?.fails ?? 0) - (a.spec?.fails ?? 0) ||
+    born(a) - born(b) ||
+    (a.id ?? '').localeCompare(b.id ?? '');
+  const first = [...cards].sort(order)[0];
+  return first && { id: first.id ?? '-', interval: intervalOf(first), fails: first.spec?.fails ?? 0 };
 }
 
 /**
@@ -62,6 +105,9 @@ export function statusOf(cards: StatusCard[], reviews: Review[], now: number): S
     postponed: today.postponed,
     totalPower: active.reduce((sum, card) => sum + intervalOf(card), 0),
     atRiskPower: due.reduce((sum, card) => sum + intervalOf(card), 0),
+    laterToday: active.filter((card) => card.next > now && card.next <= endOfDay(now)).length,
+    children: active.filter((card) => intervalOf(card) < CHILD_INTERVAL_MS).length,
+    weakest: weakestOf(active),
   };
 }
 
@@ -120,17 +166,27 @@ export function renderStatus(path: string, status: Status, now: number): string[
   const dueShare = share(status.due, status.total);
   const integrity = integrityOf(status);
   const safe = status.totalPower - status.atRiskPower;
+  /** what is left of the local day: the cards due now and the ones that come before midnight */
+  const left = status.due + status.laterToday;
+  /** the weakest card is named whenever some card is active, even when there are no children */
+  const weakest = status.weakest
+    ? `  weakest: ${status.weakest.id} ${formatSpan(status.weakest.interval)} (${status.weakest.fails} fail${status.weakest.fails === 1 ? '' : 's'})`
+    : '';
   const lines = [
     `Status — ${path}`,
     '',
     `${label('⏰︎ Next')}${nextText(status, now)}`,
     `${label('☰ Today')}❐ ${status.reviewed} reviewed (${status.right} right, ${status.fail} fail, ${status.postponed} postponed)`,
+    `${label('')}❐ ${left} card${left === 1 ? '' : 's'} left today (${status.due} due now, ${status.laterToday} later)`,
     '',
-    `${label('Due')}${status.due} / ${status.total} card${status.total === 1 ? '' : 's'}`,
+    `${label('⌛︎ Due')}${status.due} / ${status.total} card${status.total === 1 ? '' : 's'}`,
     `${label('')}${bar(status.total > 0 ? status.due / status.total : 0)} ${dueShare}%`,
     '',
-    `${label('Integrity')}${integrity}%  (safe ${formatSpan(safe)} / total ${formatSpan(status.totalPower)})`,
+    `${label('⬢ Integrity')}${integrity}%  (safe ${formatSpan(safe)} / total ${formatSpan(status.totalPower)})`,
     `${label('')}${bar(integrity / 100)}  at risk ${formatSpan(status.atRiskPower)}`,
+    '',
+    `${label('⬟ Children')}${status.children} / ${status.total} card${status.total === 1 ? '' : 's'} (rest < ${CHILD_INTERVAL_MS / HOUR}h)`,
+    `${label('')}${bar(status.total > 0 ? status.children / status.total : 0)} ${share(status.children, status.total)}%${weakest}`,
   ];
   return lines.map((line) => (line === '' ? line : INDENT + line));
 }

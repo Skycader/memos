@@ -97,7 +97,7 @@ touch chien dog                      # вторая карточка
 ls                                   # таблицы каталогов и карточек
 queue                                # сколько карточек due (новые due сразу)
 ask                                  # режим повторения: вводите ответ и Enter
-status                               # дашборд: due, next, reviewed сегодня, integrity
+status                               # дашборд: due, next, сколько осталось сегодня, integrity, children
 stats                                # итоги: right, wrong, fail, accuracy (stats -c: календарь столбиками)
 export                               # скачать копию в CSV
 ```
@@ -205,7 +205,7 @@ B: интервал 100 ч, просрочена на 10 ч  ->  rotten = 10 / 1
 | [queue (que)](#cmd-queue) | Repetition | сколько карточек due, таблица очереди |
 | [nullify (null)](#cmd-nullify) | Repetition | начать карточку или каталог заново |
 | [ask](#cmd-ask) | Repetition | режим повторения; `ask -r` (`--random`, `--review`) — ревизор |
-| [status](#cmd-status) | Repetition | дашборд колоды: due, next, reviewed сегодня, integrity |
+| [status](#cmd-status) | Repetition | дашборд колоды: due, next, осталось сегодня, integrity, children |
 | [stats](#cmd-stats) | Repetition | статистика по журналу ответов; `stats -c` календарь вертикальными столбиками |
 | [export](#cmd-export) | Import and export | скачать базу как CSV |
 | [import](#cmd-import) | Import and export | загрузить CSV |
@@ -692,18 +692,26 @@ status /           # всё
   ⏰︎ Next       due now
   ☰ Today      ❐ 12 reviewed (8 right, 1 fail, 3 postponed)
 
-  Due          23 / 100 cards
+               ❐ 28 cards left today (23 due now, 5 later)
+
+  ⌛︎ Due        23 / 100 cards
                ▰▰▱▱▱▱▱▱▱▱ 23%
 
-  Integrity    83%  (safe 20:45:00 / total 25:00:00)
+  ⬢ Integrity  83%  (safe 20:45:00 / total 25:00:00)
                ▰▰▰▰▰▰▰▰▱▱  at risk 04:15:00
+
+  ⬟ Children   12 / 100 cards (rest < 10h)
+               ▰▱▱▱▱▱▱▱▱▱ 12%  weakest: k8Qm 00:00:02 (3 fails)
 ```
 
 - Каждая строка экрана с отступом в 2 пробела, чтобы текст не прилипал к краю.
 - **Next:** `due now`, если что-то due; иначе `in dd:hh:mm` до ближайшей карточки; нет карточек, которых можно ждать, — `no cards to wait for`.
 - **Today (reviewed):** за локальные сутки, по журналу `review`. `reviewed = right (и /same) + fail (/nullify)`. `wrong` на этом экране не показывается и не считается (это не состояние карточки); `/postpone` не reviewed, он показан отдельно (`postponed`).
+- **Left today:** вторая строка под Today. Считается по карточкам scope, не по журналу: `due now` — неотложенные с `next <= now` (как Due), `later` — неотложенные, которые ещё не due, но станут due до конца локального дня (`now < next <= 23:59:59.999`); `left = due now + later`. Отложенные (`suspended`) не считаются. Нет карточек: `0 cards left today (0 due now, 0 later)`.
 - **Due:** `next <= now`, отложенные (`suspended`) не due и не считаются в мощности, как в `queue` и `ask`. Рядом всего карточек в scope.
 - **Integrity:** «мощь» карточки — её отдых `next - prev`; у новой карточки она 0. `totalPower` — сумма по неотложенным карточкам, `at risk` — сумма по due. `integrity = (totalPower − atRisk) / totalPower`, а без мощности (нет карточек или все новые) 100%, без деления на ноль. Пример: 20 карточек по 5 часов, 2 due, значит at risk 10 часов, integrity 90%. Округление не врёт: пока что-то at risk, показывается не больше 99%.
+- **Children:** «ребёнок» — неотложенная карточка с отдыхом `next - prev` **меньше** порога `CHILD_INTERVAL_MS` (10 часов, константа в `repeat/status.ts`, флага нет); ровно 10 часов уже не ребёнок, у новой карточки отдых 0, значит она ребёнок. Строка: `N / total cards (rest < 10h)`, бар доли `N / total`. После бара `weakest: <id> <отдых> (<fails> fails)` — самая слабая неотложенная карточка: наименьший отдых; при равенстве больше `fails`, затем старше (`born`; без `born` — после тех, у кого он есть), затем меньший `id`. Weakest показывается всегда, когда есть неотложенные карточки (даже если детей 0), и опускается, если их нет. Это подсказка, стоит ли добавлять новые карточки.
+- Знаки блоков монохромные (`⏰︎ ☰ ⌛︎ ⬢ ⬟ ❐`), без цветных emoji; `⌛︎` пишется с VS15 (`U+FE0E`).
 - Время в `dd:hh:mm` (`formatSpan`): 100 часов — это `04:04:00`.
 - Бары по 10 символов, `▰` заполнено, `▱` пусто; доля больше 0 даёт хотя бы один `▰`, меньше 100% оставляет хотя бы один `▱`.
 - **Ошибки:** флаг или два пути (`Usage: status [path]`). Tab дополняет путь (каталог, не карточку).

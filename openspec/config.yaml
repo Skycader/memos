@@ -57,7 +57,7 @@ context: |
   tree under it (sides named Side 1, 2 ...), cut to a page. mkdir and touch answer with chips (📁 directory added / 🗃 card added,
   🏷 id); an error is one dark red chip: a white ! sign (src/assets/svg/warning.svg, from perk-tree, white by default, `color` paints it) and the reason in it.
   `ls` shows the icon of a directory in a column of its own (`id icon name sides`), `-` when it has none.
-  `status [path]` is a read-only dashboard (repeat/status.ts, pure): due / total, next (due now or in dd:hh:mm), today reviewed
+  `status [path]` is a read-only dashboard (repeat/status.ts, pure; icons ⏰︎ ☰ ⌛︎ ⬢ ⬟ ❐, monochrome, no colour emoji): left today = due now + active cards with now < next <= endOfDay(now); Children = active cards with rest < CHILD_INTERVAL_MS (10h, constant, no flag) over the whole scope, with the weakest active card (shortest rest, then more fails, then older born, then id); due / total, next (due now or in dd:hh:mm), today reviewed
   = right/same + fail (wrong is NOT shown or counted, postpone is apart), integrity = (totalPower - atRisk) / totalPower with
   power = intervalOf(card), suspended cards are not due and have no power, 100% when no power; bars of 10 chars (▰▱), icons ⏰︎ ☰ ❐.
   `stats -c|--calendar [-y | -t | -d:YYYY|MM.YYYY|DD.MM.YYYY] [path]` (`--date:` is the long `-d:`) is the calendar of the review log

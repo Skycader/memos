@@ -256,10 +256,10 @@ and `find` tables now follows the width of the screen (`ShellService.columns`, m
 runs, `CommandContext.columns`): the sides share what the other columns leave, never narrower than 12; without a width (a test) 28.
 
 **`status [path]`** is a compact dashboard of the deck under the path (`repeat/status.ts`, pure: `statusOf` counts, `renderStatus`
-makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰` (today), `❐` (cards); bars of 10 characters (`▰` / `▱`).
+makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰` (today), `⌛︎` (due), `⬢` (integrity), `⬟` (children), `❐` (cards), all monochrome (`⌛︎` has the text selector `U+FE0E`); bars of 10 characters (`▰` / `▱`).
 **Reviewed** here is `right + same + fail`: `wrong` is not shown and not counted (it is not a state of a card), `postpone` is counted apart.
 Due is `next <= now` without the cards put aside, as in `queue`. Integrity is `(totalPower - atRiskPower) / totalPower`, the power of a
-card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. No scheduler rule is
+card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. The line under Today counts the cards left today: due now plus the active ones that become due before 23:59:59.999 of the local day (`endOfDay`). **Children** are the active cards with a rest under `CHILD_INTERVAL_MS` (10 h, a constant, no flag), with the share of the scope and the weakest card (`weakestOf`: the shortest rest, then more fails, then older `born`, then the id). No scheduler rule is
 changed. A flag or two paths are an error; Tab completes a directory.
 
 **`stats -c` / `stats --calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure: it makes the lines, the command

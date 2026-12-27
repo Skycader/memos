@@ -1,6 +1,18 @@
 import { Review, ReviewKind } from '../database/services/db';
 import { HOUR, MINUTE } from './schedule';
-import { bar, BAR_WIDTH, integrityOf, nextText, renderStatus, share, statusOf, StatusCard } from './status';
+import {
+  bar,
+  BAR_WIDTH,
+  CHILD_INTERVAL_MS,
+  endOfDay,
+  integrityOf,
+  nextText,
+  renderStatus,
+  share,
+  statusOf,
+  StatusCard,
+  weakestOf,
+} from './status';
 
 describe('status', () => {
   const now = new Date(2026, 2, 22, 12, 0).getTime();
@@ -41,7 +53,7 @@ describe('status', () => {
       expect(integrityOf(found)).toBe(100);
       const text = renderStatus('/', found, now).join('\n');
       expect(text).not.toContain('NaN');
-      expect(text).toContain('Integrity    100%  (safe 00:00:00 / total 00:00:00)');
+      expect(text).toContain('⬢ Integrity  100%  (safe 00:00:00 / total 00:00:00)');
       expect(text).toContain('at risk 00:00:00');
     });
 
@@ -115,6 +127,121 @@ describe('status', () => {
     });
   });
 
+  describe('left today', () => {
+    /** 23:59:59.999 of the local day of now */
+    const end = new Date(2026, 2, 22, 23, 59, 59, 999).getTime();
+
+    it('endOfDay is the last millisecond of the local day', () => {
+      expect(endOfDay(now)).toBe(end);
+      expect(endOfDay(end)).toBe(end);
+    });
+
+    it('left = due now + later today; a card for tomorrow is not counted', () => {
+      const found = statusOf(
+        [card(HOUR, -MINUTE), card(HOUR, 0), card(HOUR, HOUR), card(HOUR, 5 * HOUR), card(HOUR, 13 * HOUR)],
+        [],
+        now
+      );
+      expect(found.due).toBe(2);
+      expect(found.laterToday).toBe(2);
+      const text = renderStatus('/', found, now).join('\n');
+      expect(text).toContain('❐ 4 cards left today (2 due now, 2 later)');
+    });
+
+    it('the border: the last millisecond of the day is today, the next one is tomorrow', () => {
+      const last = { prev: end - HOUR, next: end, spec: {} };
+      const first = { prev: end, next: end + 1, spec: {} };
+      expect(statusOf([last], [], now).laterToday).toBe(1);
+      expect(statusOf([first], [], now).laterToday).toBe(0);
+      /** exactly now is due now, not later */
+      expect(statusOf([card(HOUR, 0)], [], now).laterToday).toBe(0);
+    });
+
+    it('cards put aside are not counted, due or not', () => {
+      const found = statusOf([card(HOUR, -MINUTE, true), card(HOUR, HOUR, true), card(HOUR, 2 * HOUR)], [], now);
+      expect(found.due).toBe(0);
+      expect(found.laterToday).toBe(1);
+      expect(renderStatus('/', found, now).join('\n')).toContain('❐ 1 card left today (0 due now, 1 later)');
+    });
+
+    it('an empty scope is 0 cards left today, no NaN', () => {
+      const found = statusOf([], [], now);
+      expect(found.laterToday).toBe(0);
+      const text = renderStatus('/', found, now).join('\n');
+      expect(text).toContain('❐ 0 cards left today (0 due now, 0 later)');
+      expect(text).not.toContain('NaN');
+    });
+  });
+
+  describe('children and the weakest card', () => {
+    const named = (id: string, rest: number, fails = 0, born?: number, suspended = false): StatusCard => ({
+      id,
+      prev: now - rest,
+      next: now,
+      spec: { fails, ...(born === undefined ? {} : { born }), ...(suspended ? { suspended } : {}) },
+    });
+
+    it('the threshold is 10 h, named; exactly 10 h is not a child', () => {
+      expect(CHILD_INTERVAL_MS).toBe(10 * HOUR);
+      const found = statusOf(
+        [named('a', 10 * HOUR - 1), named('b', 10 * HOUR), named('c', 11 * HOUR), named('d', 0)],
+        [],
+        now
+      );
+      expect(found.children).toBe(2);
+    });
+
+    it('a card put aside is not a child and is never the weakest', () => {
+      const found = statusOf([named('a', 0, 9, 1, true), named('b', 5 * HOUR)], [], now);
+      expect(found.children).toBe(1);
+      expect(found.weakest?.id).toBe('b');
+    });
+
+    it('weakest: the shortest rest; with equal rests more fails, then the older, then the id', () => {
+      expect(weakestOf([named('a', 2 * HOUR), named('b', HOUR)])?.id).toBe('b');
+      expect(weakestOf([named('a', HOUR, 1), named('b', HOUR, 3), named('c', HOUR, 2)])?.id).toBe('b');
+      expect(weakestOf([named('a', HOUR, 2, 500), named('b', HOUR, 2, 100)])?.id).toBe('b');
+      /** a card with a birth goes before one without */
+      expect(weakestOf([named('a', HOUR, 2), named('b', HOUR, 2, 100)])?.id).toBe('b');
+      expect(weakestOf([named('b', HOUR, 2, 100), named('a', HOUR, 2, 100)])?.id).toBe('a');
+      expect(weakestOf([named('x', 0), named('y', HOUR)])).toEqual({ id: 'x', interval: 0, fails: 0 });
+    });
+
+    it('prints the count, the share of the scope and the weakest with its rest and fails', () => {
+      const list = [named('k8Qm', 2 * MINUTE, 3), ...Array.from({ length: 8 }, (_, at) => named('z' + at, 20 * HOUR))];
+      const lines = renderStatus('/', statusOf(list, [], now), now);
+      expect(lines).toContain('  ⬟ Children   1 / 9 cards (rest < 10h)');
+      expect(lines).toContain('               ▰▱▱▱▱▱▱▱▱▱ 11%  weakest: k8Qm 00:00:02 (3 fails)');
+    });
+
+    it('one fail is singular', () => {
+      const text = renderStatus('/', statusOf([named('q', HOUR, 1)], [], now), now).join('\n');
+      expect(text).toContain('weakest: q 00:01:00 (1 fail)');
+    });
+
+    it('no children: an empty bar, the weakest is still named', () => {
+      const lines = renderStatus('/', statusOf([named('w', 30 * HOUR)], [], now), now);
+      expect(lines).toContain('  ⬟ Children   0 / 1 card (rest < 10h)');
+      expect(lines.join('\n')).toContain('▱▱▱▱▱▱▱▱▱▱ 0%  weakest: w 01:06:00 (0 fails)');
+    });
+
+    it('no cards, or none active: 0 / 0, no weakest, no NaN', () => {
+      for (const list of [[], [named('s', 0, 0, 1, true)]]) {
+        const found = statusOf(list, [], now);
+        expect(found.children).toBe(0);
+        expect(found.weakest).toBeUndefined();
+        const text = renderStatus('/', found, now).join('\n');
+        expect(text).not.toContain('weakest');
+        expect(text).not.toContain('NaN');
+      }
+      expect(renderStatus('/', statusOf([], [], now), now).join('\n')).toContain('⬟ Children   0 / 0 cards (rest < 10h)');
+    });
+
+    it('new cards (no rest) are children', () => {
+      expect(statusOf(cards(3, 0, -MINUTE), [], now).children).toBe(3);
+    });
+  });
+
   describe('bar', () => {
     it('is always the same width and fills in proportion', () => {
       for (const ratio of [0, 0.01, 0.1, 0.23, 0.5, 0.83, 0.99, 1]) expect(bar(ratio).length).toBe(BAR_WIDTH);
@@ -151,16 +278,16 @@ describe('status', () => {
       expect(lines[0]).toBe('  Status — /French');
       expect(lines).toContain('  ⏰︎ Next       due now');
       expect(lines).toContain('  ☰ Today      ❐ 9 reviewed (8 right, 1 fail, 0 postponed)');
-      expect(lines).toContain('  Due          2 / 20 cards');
+      expect(lines).toContain('  ⌛︎ Due        2 / 20 cards');
       expect(lines).toContain('               ▰▱▱▱▱▱▱▱▱▱ 10%');
-      expect(lines).toContain('  Integrity    90%  (safe 03:18:00 / total 04:04:00)');
+      expect(lines).toContain('  ⬢ Integrity  90%  (safe 03:18:00 / total 04:04:00)');
       expect(lines).toContain('               ▰▰▰▰▰▰▰▰▰▱  at risk 00:10:00');
     });
 
     /** formatSpan is dd:hh:mm: 90 h is 3 days 18 h, 100 h is 4 days 4 h */
     it('says card in the singular; the Next line counts down when nothing is due', () => {
       const lines = renderStatus('/', statusOf([card(HOUR, HOUR)], [], now), now);
-      expect(lines).toContain('  Due          0 / 1 card');
+      expect(lines).toContain('  ⌛︎ Due        0 / 1 card');
       expect(lines).toContain('  ⏰︎ Next       in 00:01:00');
       expect(lines).toContain('               ▱▱▱▱▱▱▱▱▱▱ 0%');
     });
