@@ -2,9 +2,12 @@
   "name": "memos",
   "version": "0.0.0",
   "scripts": {
-    "start": "ntl -d -s 20 --exclude start ng",
+    "start": "ntl -d -s 20 --exclude start ng upload build:ghpages",
     "serve": "ng serve --port=3500",
     "build": "ng build",
+    "build:ghpages": "ng build --base-href https://skycader.github.io/memos/",
+    "upload": "npx angular-cli-ghpages --dir=dist/memos/browser",
+    "deploy-to-github-pages": "npm run build:ghpages && npm run upload",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "test:headless": "ng test --watch=false --browsers=ChromeHeadless",
@@ -15,6 +18,8 @@
     "descriptions": {
       "serve": "Start dev server on http://localhost:3500",
       "build": "Production build",
+      "build:ghpages": "Production build for GitHub Pages (base-href /memos/)",
+      "deploy-to-github-pages": "Build and deploy to GitHub Pages",
       "watch": "Build in watch mode (development)",
       "test": "Run unit tests (Karma, watch mode)",
       "test:headless": "Run unit tests once in headless Chrome",

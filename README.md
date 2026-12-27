@@ -12,6 +12,7 @@
 ?  serve  ->  http://localhost:3500               [x]          ?
 ?  test / test:headless / typecheck               [x]          ?
 ?  build / watch                                  [x]          ?
+?  deploy-to-github-pages  ->  GitHub Pages      [x]           ?
 ?                                                              ?
 ?  TERMINAL                                                    ?
 ?  cd / ls / pwd / tree                           [x]          ?
