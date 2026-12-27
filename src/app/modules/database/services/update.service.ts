@@ -49,7 +49,7 @@ export class UpdateService {
       if (card === undefined) return undefined;
       const next = schedule.next ?? card.next;
       const prev = schedule.prev ?? card.prev;
-      /** `null` starts the card over: the early repeats of `ask r` are counted from zero again */
+      /** `null` starts the card over: the early repeats of `ask -r` are counted from zero again */
       if (clearReview && card.spec.review !== undefined) {
         const spec = { ...card.spec };
         delete spec.review;

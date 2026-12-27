@@ -3,13 +3,13 @@ import { rottenOf } from '../../repeat/rotten';
 import { ageOf, intervalOf, Schedule } from '../../repeat/schedule';
 
 /**
- * The order of the cards of `ls -s`, and the cut of the page. Pure: the time is given, nothing is read.
+ * The order of the cards of `ls --sort:`, and the cut of the page. Pure: the time is given, nothing is read.
  * The cards are all sorted first and only then cut, so a page is a piece of the sorted list
  */
 
 export type SortKey = 'rotten' | 'interval' | 'last-repeat' | 'repeat-in' | 'queue';
 
-/** a sort as `-s` names it */
+/** a sort as `--sort:` names it */
 export interface LsSort {
   key: SortKey;
   /** the biggest first; for `queue` it has no meaning (the order is the one of ask) */
@@ -41,7 +41,7 @@ const NAMES: Record<string, SortKey> = {
   q: 'queue',
 };
 
-/** the words `-s` takes, for the usage line and for Tab */
+/** the words `--sort:` takes, for the usage line and for Tab */
 export const SORT_WORDS = ['rotten', 'interval', 'last-repeat', 'repeat-in', 'queue'];
 
 /**
@@ -100,7 +100,7 @@ export function sortCards<T extends Sortable>(
  * The piece of the sorted cards that is asked for
  * @param page counted from 1
  * @param size cards in a page
- * @param whole no cut at all (`-all` without a page)
+ * @param whole no cut at all (`--all` without a page)
  */
 export function slicePage<T>(cards: T[], page: number, size: number, whole: boolean): T[] {
   return whole ? cards : cards.slice((page - 1) * size, (page - 1) * size + size);

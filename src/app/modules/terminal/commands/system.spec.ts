@@ -35,21 +35,20 @@ function fake() {
 describe('font', () => {
   it('parseFontArgs: a bare name is the text font, the flags name the two fonts', () => {
     expect(parseFontArgs(['JetBrainsMono'])).toEqual({ text: 'JetBrainsMono' });
-    expect(parseFontArgs(['--text=JetBrainsMono'])).toEqual({ text: 'JetBrainsMono' });
-    expect(parseFontArgs(['--emoji=system'])).toEqual({ emoji: 'system' });
-    expect(parseFontArgs(['--emoji', 'system'])).toEqual({ emoji: 'system' });
-    expect(parseFontArgs(['--text=default', '--emoji=NotoColorEmoji'])).toEqual({
+    expect(parseFontArgs(['--text:JetBrainsMono'])).toEqual({ text: 'JetBrainsMono' });
+    expect(parseFontArgs(['--emoji:system'])).toEqual({ emoji: 'system' });
+    expect(parseFontArgs(['--text:default', '--emoji:NotoColorEmoji'])).toEqual({
       text: 'default',
       emoji: 'NotoColorEmoji',
     });
-    expect(parseFontArgs(['--emoji=system', 'JetBrainsMono'])).toEqual({ text: 'JetBrainsMono', emoji: 'system' });
+    expect(parseFontArgs(['--emoji:system', 'JetBrainsMono'])).toEqual({ text: 'JetBrainsMono', emoji: 'system' });
   });
 
   it('parseFontArgs refuses an unknown flag, a flag twice, a flag without a name, two bare names', () => {
-    expect(() => parseFontArgs(['--size=3'])).toThrowError(/Unknown option "--size=3"/);
-    expect(() => parseFontArgs(['--emoji=a', '--emoji=b'])).toThrowError(/given twice/);
-    expect(() => parseFontArgs(['--text=a', 'b'])).toThrowError(/given twice/);
-    expect(() => parseFontArgs(['--emoji='])).toThrowError(/needs a name/);
+    expect(() => parseFontArgs(['--size:3'])).toThrowError(/Unknown option "--size:3"/);
+    expect(() => parseFontArgs(['--emoji:a', '--emoji:b'])).toThrowError(/given twice/);
+    expect(() => parseFontArgs(['--text:a', 'b'])).toThrowError(/given twice/);
+    expect(() => parseFontArgs(['--emoji:'])).toThrowError(/needs a name/);
     expect(() => parseFontArgs(['--emoji'])).toThrowError(/needs a name/);
   });
 
@@ -64,29 +63,29 @@ describe('font', () => {
   it('--emoji changes the emoji font only; --text and --emoji together change both', () => {
     const one = fake();
     one.state.text = 'JetBrainsMono';
-    font.run(['--emoji=system'], one.ctx);
+    font.run(['--emoji:system'], one.ctx);
     expect(one.state).toEqual(jasmine.objectContaining({ text: 'JetBrainsMono', emoji: 'system' }));
     expect(one.out).toEqual(['Emoji: system']);
 
     const both = fake();
-    font.run(['--text=JetBrainsMono', '--emoji=system'], both.ctx);
+    font.run(['--text:JetBrainsMono', '--emoji:system'], both.ctx);
     expect(both.state).toEqual(jasmine.objectContaining({ text: 'JetBrainsMono', emoji: 'system' }));
     expect(both.out).toEqual(['Font: JetBrainsMono\nEmoji: system']);
   });
 
-  it('--emoji=default is the bundled Noto Color Emoji; names ignore case', () => {
+  it('--emoji:default is the bundled Noto Color Emoji; names ignore case', () => {
     const { ctx, state } = fake();
     state.emoji = 'system';
-    font.run(['--emoji=default'], ctx);
+    font.run(['--emoji:default'], ctx);
     expect(state.emoji).toBe('NotoColorEmoji');
-    font.run(['--emoji=SYSTEM', '--text=jetbrainsmono'], ctx);
+    font.run(['--emoji:SYSTEM', '--text:jetbrainsmono'], ctx);
     expect(state).toEqual(jasmine.objectContaining({ text: 'JetBrainsMono', emoji: 'system' }));
   });
 
   it('a wrong name changes nothing, not even the other font of the same command', () => {
     const { ctx, state } = fake();
-    expect(() => font.run(['--text=JetBrainsMono', '--emoji=comic'], ctx)).toThrowError(/There is no emoji font "comic"/);
-    expect(() => font.run(['--text=comic'], ctx)).toThrowError(/There is no text font "comic"/);
+    expect(() => font.run(['--text:JetBrainsMono', '--emoji:comic'], ctx)).toThrowError(/There is no emoji font "comic"/);
+    expect(() => font.run(['--text:comic'], ctx)).toThrowError(/There is no text font "comic"/);
     expect(state).toEqual(jasmine.objectContaining({ text: 'default', emoji: 'NotoColorEmoji' }));
   });
 
@@ -107,19 +106,20 @@ describe('font', () => {
     const tab = async (partial: string, before: string[] = []) =>
       (await (font.complete as NonNullable<typeof font.complete>)(partial, ctx, before)).sort();
     expect(await tab('J')).toEqual(['JetBrainsMono']);
-    expect(await tab('--')).toEqual(['--emoji=', '--text=']);
-    expect(await tab('--e')).toEqual(['--emoji=']);
-    expect(await tab('--emoji=')).toEqual(['--emoji=NotoColorEmoji', '--emoji=default', '--emoji=system']);
-    expect(await tab('--emoji=No')).toEqual(['--emoji=NotoColorEmoji']);
-    expect(await tab('--text=J')).toEqual(['--text=JetBrainsMono']);
-    expect(await tab('N', ['--emoji'])).toEqual(['NotoColorEmoji']);
-    expect(await tab('--', ['--emoji=system'])).toEqual(['--emoji=', '--text=']);
+    expect(await tab('--')).toEqual(['--emoji:', '--text:']);
+    expect(await tab('--e')).toEqual(['--emoji:']);
+    expect(await tab('--emoji:')).toEqual(['--emoji:NotoColorEmoji', '--emoji:default', '--emoji:system']);
+    expect(await tab('--emoji:No')).toEqual(['--emoji:NotoColorEmoji']);
+    expect(await tab('--text:J')).toEqual(['--text:JetBrainsMono']);
+    expect(await tab('--emoji:s')).toEqual(['--emoji:system']);
+    expect(await tab('--text:x')).toEqual([]);
+    expect(await tab('--', ['--emoji:system'])).toEqual(['--emoji:', '--text:']);
   });
 
   it('usage and examples name both flags', () => {
-    expect(font.usage).toContain('--text=');
-    expect(font.usage).toContain('--emoji=');
-    expect(font.examples.some((example) => example.startsWith('font --emoji=NotoColorEmoji'))).toBeTrue();
+    expect(font.usage).toContain('--text:');
+    expect(font.usage).toContain('--emoji:');
+    expect(font.examples.some((example) => example.startsWith('font --emoji:NotoColorEmoji'))).toBeTrue();
   });
 });
 

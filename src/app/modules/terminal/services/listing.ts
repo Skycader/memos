@@ -55,7 +55,7 @@ export function nextCell(card: Card, now: number): string {
  * Cards: id, one column per side (named after the sides of the directory), when the card comes
  * back, and the priority when any card has one.
  * With `full` also: the rest (`next - prev`), the priority, the longest rest allowed (max),
- * the own growth (coef), the counters (laps, fails, rew = early repeats of `ask r`, best = the longest rest it ever had),
+ * the own growth (coef), the counters (laps, fails, rew = early repeats of `ask -r`, best = the longest rest it ever had),
  * the tags and the tip
  * @param fields the names of the sides of the directory
  * @param columns the width of the screen in characters: the sides share what the other columns leave, so on a wide screen a
@@ -91,7 +91,7 @@ export function cardTable(cards: Card[], fields: string[], now: number, full = f
           String(card.spec.fails ?? 0),
           String(card.spec.review ?? 0),
           span(card.spec.maxReached),
-          card.spec.tags?.length ? card.spec.tags.map((tag) => '#' + tag).join(' ') : NONE,
+          card.spec.tags?.length ? card.spec.tags.join(',') : NONE,
           card.spec.tip ?? NONE,
           card.spec.suspended ? 'yes' : NONE,
         ]

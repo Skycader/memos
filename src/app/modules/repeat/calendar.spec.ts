@@ -65,9 +65,10 @@ describe('calendar', () => {
     it('-c and -calendar, with a date, -y, -t and a path, in any order', () => {
       expect(parseStatsArgs(['-c'])).toEqual({ ...plain, calendar: true });
       expect(parseStatsArgs(['-calendar'])).toEqual({ ...plain, calendar: true });
-      expect(parseStatsArgs(['-c', '-d=07.2026']).date).toEqual({ kind: 'month', year: 2026, month: 7 });
-      expect(parseStatsArgs(['-c', '-d', '07.2026']).date).toEqual({ kind: 'month', year: 2026, month: 7 });
-      expect(parseStatsArgs(['-d=22.03.2026', 'French', '-calendar'])).toEqual({
+      expect(parseStatsArgs(['-c', '-d:07.2026']).date).toEqual({ kind: 'month', year: 2026, month: 7 });
+      expect(parseStatsArgs(['-c', '--date:07.2026']).date).toEqual({ kind: 'month', year: 2026, month: 7 });
+      expect(parseStatsArgs(['-c', '--calendar'])).toEqual({ ...plain, calendar: true });
+      expect(parseStatsArgs(['-d:22.03.2026', 'French', '-calendar'])).toEqual({
         ...plain,
         calendar: true,
         path: 'French',
@@ -75,30 +76,34 @@ describe('calendar', () => {
       });
       expect(parseStatsArgs(['-c', '-y'])).toEqual({ ...plain, calendar: true, year: true });
       expect(parseStatsArgs(['-c', '-t'])).toEqual({ ...plain, calendar: true, today: true });
-      expect(parseStatsArgs(['-c', '-y', '-d=2025']).date).toEqual({ kind: 'year', year: 2025 });
-      expect(parseStatsArgs(['-c', '-d=2025']).date).toEqual({ kind: 'year', year: 2025 });
+      expect(parseStatsArgs(['-c', '-y', '-d:2025']).date).toEqual({ kind: 'year', year: 2025 });
+      expect(parseStatsArgs(['-c', '-d:2025']).date).toEqual({ kind: 'year', year: 2025 });
     });
 
     it('-d, -t and -y need -c: no silent plain table', () => {
-      expect(() => parseStatsArgs(['-d=07.2026'])).toThrowError(/-d needs the calendar/);
+      expect(() => parseStatsArgs(['-d:07.2026'])).toThrowError(/-d needs the calendar/);
       expect(() => parseStatsArgs(['-t'])).toThrowError(/-t needs the calendar/);
       expect(() => parseStatsArgs(['-y'])).toThrowError(/-y needs the calendar/);
     });
 
     it('-t can not go with -d or -y; -y takes only a year', () => {
-      expect(() => parseStatsArgs(['-c', '-t', '-d=22.03.2026'])).toThrowError(/-t \(today\) and -d= can not be used together/);
+      expect(() => parseStatsArgs(['-c', '-t', '-d:22.03.2026'])).toThrowError(/-t \(today\) and -d: can not be used together/);
       expect(() => parseStatsArgs(['-c', '-t', '-y'])).toThrowError(/-t \(today\) and -y \(year\) can not be used together/);
-      expect(() => parseStatsArgs(['-c', '-y', '-d=07.2026'])).toThrowError(/-y shows a year/);
-      expect(() => parseStatsArgs(['-c', '-y', '-d=22.03.2026'])).toThrowError(/-y shows a year/);
+      expect(() => parseStatsArgs(['-c', '-y', '-d:07.2026'])).toThrowError(/-y shows a year/);
+      expect(() => parseStatsArgs(['-c', '-y', '-d:22.03.2026'])).toThrowError(/-y shows a year/);
     });
 
     it('refuses a bad date, an unknown flag, two paths, -d twice, -d without a value', () => {
-      expect(() => parseStatsArgs(['-c', '-d=13.2026'])).toThrowError(/Bad date/);
-      expect(() => parseStatsArgs(['-c', '-d='])).toThrowError(/Bad date/);
+      expect(() => parseStatsArgs(['-c', '-d:13.2026'])).toThrowError(/Bad date/);
+      expect(() => parseStatsArgs(['-c', '-d:'])).toThrowError(/Bad date/);
       expect(() => parseStatsArgs(['-c', '-d'])).toThrowError(/Bad date/);
+      expect(() => parseStatsArgs(['-c', '-d', '07.2026'])).toThrowError(/Bad date/);
+      expect(() => parseStatsArgs(['-c', '-d=07.2026'])).toThrowError(/-d:07.2026/);
+      expect(() => parseStatsArgs(['-c', '-r'])).toThrowError(/Unknown option/);
+      expect(() => parseStatsArgs(['-c:x'])).toThrowError(/takes no value/);
       expect(() => parseStatsArgs(['-x'])).toThrowError(/Unknown option "-x"/);
       expect(() => parseStatsArgs(['a', 'b'])).toThrowError(/Usage: stats/);
-      expect(() => parseStatsArgs(['-c', '-d=07.2026', '-d=08.2026'])).toThrowError(/twice/);
+      expect(() => parseStatsArgs(['-c', '-d:07.2026', '-d:08.2026'])).toThrowError(/twice/);
     });
 
     it('calendarView: today, the date, the current year, else the current month', () => {
@@ -107,8 +112,8 @@ describe('calendar', () => {
       expect(view(['-c'])).toEqual({ kind: 'month', year: 2026, month: 12 });
       expect(view(['-c', '-y'])).toEqual({ kind: 'year', year: 2026 });
       expect(view(['-c', '-t'])).toEqual({ kind: 'day', year: 2026, month: 12, day: 15 });
-      expect(view(['-c', '-d=07.2025'])).toEqual({ kind: 'month', year: 2025, month: 7 });
-      expect(view(['-c', '-d=2024'])).toEqual({ kind: 'year', year: 2024 });
+      expect(view(['-c', '-d:07.2025'])).toEqual({ kind: 'month', year: 2025, month: 7 });
+      expect(view(['-c', '-d:2024'])).toEqual({ kind: 'year', year: 2024 });
     });
   });
 
@@ -346,8 +351,8 @@ describe('calendar', () => {
     expect(CALENDAR_HINT).toContain('stats -c');
     expect(CALENDAR_HINT).toContain('stats -c -y');
     expect(CALENDAR_HINT).toContain('stats -c -t');
-    expect(CALENDAR_HINT).toContain('-d=MM.YYYY');
-    expect(CALENDAR_HINT).toContain('-d=DD.MM.YYYY');
+    expect(CALENDAR_HINT).toContain('--date:MM.YYYY');
+    expect(CALENDAR_HINT).toContain('--date:DD.MM.YYYY');
   });
 });
 

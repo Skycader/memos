@@ -1,17 +1,21 @@
 import { Card } from '../../database/services/db';
-import { normalizeTag } from '../../repeat/meta';
+import { noValue, readOption, rejectEquals, valueOf } from '../../core/models/options';
+import { parseTagFilter } from '../../repeat/meta';
 import { TerminalCommand } from './command';
 import { cardTable } from '../services/listing';
 import { cardBlock } from '../services/card-view';
 import { cardNames, pathNames, startingWith } from './targets';
 
-const FIND_USAGE = 'Usage: find [-c <directory>]... [-f] <text>';
+const FIND_USAGE = 'Usage: find [--context:<directory>]... [-f] [--tags:<tag,tag>] [<text>]';
 
 /**
- * What `find` was asked for: the text, and the directories to look in (as typed)
+ * What `find` was asked for: the text, the tags and the directories to look in (as typed)
  * · every word that is not an option is a part of the text, so `find Un chat` is `find \`Un chat\``
- * · `-c <directory>` (a title, an id or a path) names a directory to search in; it can be
- *   repeated for several. Options are read only before the text starts, so a text may hold `-c`
+ * · `--context:<directory>` (or `-c:<directory>`; a title, an id or a path) names a directory to search in; it can be
+ *   repeated for several. The value is after a colon (`--context:French`), a bare `-c French` is an error
+ * · `--tags:food,people`: only the cards that have all of these tags (a plain list, no #); with a text too, both must fit
+ * · `-f` the full table
+ * Options are read only before the text starts, so a text may hold `-f` or `--context:x`
  */
 export function parseFind(args: string[]): {
   text: string;
@@ -20,53 +24,54 @@ export function parseFind(args: string[]): {
   full: boolean;
 } {
   const directories: string[] = [];
+  let tags: string[] | undefined;
   let full = false;
   let at = 0;
-  /** options are read only before the text: -c <directory> (repeatable) and -f (the full table) */
-  for (;;) {
-    if (args[at] === '-c') {
-      const name = args[at + 1];
-      if (name === undefined) throw new Error(FIND_USAGE);
-      directories.push(name);
-      at += 2;
-    } else if (args[at] === '-f') {
+  for (; at < args.length; at++) {
+    rejectEquals(args[at], ['--context', '-c', '--tags']);
+    const option = readOption(args[at]);
+    if (!option) break;
+    if (option.flag === '--context' || option.flag === '-c') {
+      if (option.value === undefined)
+        throw new Error(`${FIND_USAGE} (${option.flag} needs a directory: ${option.flag}:French)`);
+      directories.push(valueOf(option, FIND_USAGE));
+    } else if (option.flag === '--tags') {
+      if (tags !== undefined) throw new Error(`${FIND_USAGE} (--tags is given twice)`);
+      tags = parseTagFilter(valueOf(option, FIND_USAGE));
+    } else if (option.flag === '-f') {
+      noValue(option, FIND_USAGE);
       full = true;
-      at += 1;
     } else break;
   }
-  const words = args.slice(at);
-  const text = words.join(' ').trim();
-  if (text === '') throw new Error(FIND_USAGE);
-  /** every word is `#tag`: the cards that have all of these tags, not a text of the sides */
-  const tags = words.every((word) => /^#[^\s#]+$/.test(word))
-    ? [...new Set(words.map((word) => normalizeTag(word)))]
-    : [];
-  return { text, directories, tags, full };
+  const text = args.slice(at).join(' ').trim();
+  if (text === '' && (tags === undefined || tags.length === 0)) throw new Error(FIND_USAGE);
+  return { text, directories, tags: tags ?? [], full };
 }
 
 export const find: TerminalCommand = {
   name: 'find',
   group: 'navigation',
-  usage: 'find [-c <directory>]... [-f] <text>',
+  usage: 'find [--context:<directory>]... [-f] [--tags:<tag,tag>] [<text>]',
   description: 'find cards by the text of their sides',
   why:
     'Looks for the text in the sides of the cards, in the current directory and everything under it, ' +
     'and prints the cards of each directory as a table under its full path, every part with its icon.',
   examples: [
     'find Un chat  # the same as find `Un chat`: no quotes needed',
-    'find -c French Un chat  # only in the directories called French',
-    'find -c aB3x Un chat  # only in the directory with this id',
-    'find -c French -c Spanish chat  # in several directories',
-    'find -c /French/Verbs chat  # a path works too',
-    'find #food  # cards with the tag food (set by edit <id> tags:#food)',
-    'find #food #street  # cards that have both tags',
-    'find -f #food  # the full table: priority, max, coef, laps, fails, rew, best, tags, tip (see help ls)',
+    'find --context:French Un chat  # only in the directories called French (-c:French does the same)',
+    'find --context:aB3x Un chat  # only in the directory with this id',
+    'find --context:French --context:Spanish chat  # in several directories',
+    'find --context:/French/Verbs chat  # a path works too',
+    'find --tags:food  # cards with the tag food (set by edit <id> tags:food)',
+    'find --tags:food,street  # cards that have both tags',
+    'find --tags:food chat  # cards with the tag food whose sides hold chat',
+    'find -f --tags:food  # the full table: priority, max, coef, laps, fails, rew, best, tags, tip (see help ls)',
   ],
   notes: [
     'Cards only; the case of letters does not matter, a part of a side is enough',
-    '-c takes a title, an id or a path; a title is looked for in the whole database, so every directory with that title is searched',
-    'Everything after the -c options is the text, spaces included',
-    'When every word is a #tag, the cards are found by their tags (all of them must be there), not by the text of their sides; a #word with other words is a plain text',
+    '--context: (-c:) takes a title, an id or a path, after a colon; a title is looked for in the whole database, so every directory with that title is searched',
+    'Everything after the options is the text, spaces included',
+    '--tags:a,b keeps the cards that have all the tags (a comma, no spaces, no #); with a text too the sides must hold it as well. The old find #food is a plain text now',
     'When nothing is found it says so: that is not an error',
   ],
   async run(args, ctx) {
@@ -107,11 +112,14 @@ export const find: TerminalCommand = {
     ctx.out(lines.join('\n'));
   },
   async complete(partial, ctx, before = []) {
-    /** after -c comes a directory: a path, a title or an id */
-    if (before.at(-1) === '-c') return await pathNames(partial, ctx);
     /** the options stand before the text: once the text began there is nothing to complete */
-    const optionsOnly = before.every((word, at) => word === '-f' || word === '-c' || before[at - 1] === '-c');
-    return optionsOnly ? startingWith(['-c', '-f'], partial) : [];
+    const optionsOnly = before.every((word) => readOption(word) !== undefined);
+    if (!optionsOnly) return [];
+    /** after `--context:` comes a directory: a path, a title or an id */
+    const context = /^(--context:|-c:)(.*)$/i.exec(partial);
+    if (context) return (await pathNames(context[2], ctx)).map((name) => context[1] + name);
+    if (partial.includes(':')) return [];
+    return startingWith(['--context:', '-c:', '-f', '--tags:'], partial);
   },
 };
 

@@ -322,7 +322,7 @@ export class CoreService {
     tags: string[] = []
   ): Promise<{ card: Card; dir: Directory; path: string; shown: string }[]> {
     const needle = text.toLowerCase();
-    /** with tags the text is not looked for in the sides: the card must have every tag */
+    /** with tags the card must have every one of them; a text, if there is one, must be in its sides as well */
     const byTags = tags.length > 0;
     const seen = new Set<string>();
     const paths = new Map<string, { path: string; shown: string }>();
@@ -331,9 +331,8 @@ export class CoreService {
       for (const { card, dir } of await this.cardsUnder(scope)) {
         if (seen.has(card.id)) continue;
         seen.add(card.id);
-        if (byTags) {
-          if (!tags.every((tag) => card.spec.tags?.includes(tag))) continue;
-        } else if (!card.contents.some((side) => String(side).toLowerCase().includes(needle))) continue;
+        if (byTags && !tags.every((tag) => card.spec.tags?.includes(tag))) continue;
+        if (needle !== '' && !card.contents.some((side) => String(side).toLowerCase().includes(needle))) continue;
         let named = paths.get(dir.id);
         if (named === undefined) {
           named = { path: await this.pathOf(dir.id), shown: await this.pathOf(dir.id, true) };

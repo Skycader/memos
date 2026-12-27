@@ -7,6 +7,7 @@ import {
   normalizeTag,
   parseCoef,
   parseMaxInterval,
+  parseTagFilter,
   parseTags,
   tally,
 } from './meta';
@@ -54,8 +55,9 @@ describe('meta', () => {
   });
 
   describe('tags', () => {
-    it('normalizes: no #, lower case', () => {
-      expect(normalizeTag('#Food')).toBe('food');
+    it('normalizes: lower case, no # (a tag is food, not #food)', () => {
+      expect(normalizeTag('Food')).toBe('food');
+      expect(() => normalizeTag('#food')).toThrowError(/A tag is a word/);
       expect(normalizeTag('stra\u00dfe')).toBe('stra\u00dfe');
     });
 
@@ -65,17 +67,29 @@ describe('meta', () => {
       expect(() => normalizeTag('a,b')).toThrowError(/A tag is a word/);
     });
 
-    it('a list sets, +/- change, nothing clears', () => {
-      expect(parseTags('#food,#street')).toEqual({ set: ['food', 'street'] });
+    it('a list sets, -x takes out, nothing clears; a comma separates, no # and no +', () => {
+      expect(parseTags('food,street')).toEqual({ set: ['food', 'street'] });
       expect(parseTags('food')).toEqual({ set: ['food'] });
-      expect(parseTags('+food,+street')).toEqual({ add: ['food', 'street'] });
+      expect(parseTags('Food, Food')).toEqual({ set: ['food'] });
+      expect(parseTags('-food,-street')).toEqual({ remove: ['food', 'street'] });
       expect(parseTags('-food')).toEqual({ remove: ['food'] });
-      expect(parseTags('+a,-b')).toEqual({ add: ['a'], remove: ['b'] });
       expect(parseTags('')).toEqual({ set: [] });
+      expect(parseTags(',')).toEqual({ set: [] });
     });
 
-    it('refuses a mixed list', () => {
-      expect(() => parseTags('#food,+street')).toThrowError(/not both/);
+    it('refuses a mixed list, # and +, and a bad word', () => {
+      expect(() => parseTags('food,-street')).toThrowError(/not both/);
+      expect(() => parseTags('#food')).toThrowError(/no #/);
+      expect(() => parseTags('+food')).toThrowError(/no \+/);
+      expect(() => parseTags('a b')).toThrowError(/A tag is a word/);
+      expect(() => parseTags('a|b')).toThrowError(/A tag is a word/);
+    });
+
+    it('parseTagFilter: a plain list to look for', () => {
+      expect(parseTagFilter('food,people')).toEqual(['food', 'people']);
+      expect(parseTagFilter('')).toEqual([]);
+      expect(() => parseTagFilter('-food')).toThrowError(/plain words/);
+      expect(() => parseTagFilter('#food')).toThrowError(/no #/);
     });
 
     it('applies set, add and remove; sorted, no repeats', () => {

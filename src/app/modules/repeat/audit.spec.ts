@@ -1,4 +1,4 @@
-import { auditCandidates, chooseAudit, isAuditWord, parseAudit, rankMax } from './audit';
+import { auditCandidates, chooseAudit, isAuditFlag, parseAsk, rankMax } from './audit';
 import { DAY } from './schedule';
 
 describe('audit', () => {
@@ -8,26 +8,52 @@ describe('audit', () => {
     card: { id, prev: NOW + left * DAY - rest * DAY, next: NOW + left * DAY, spec: extra },
   });
 
-  describe('parseAudit', () => {
-    it('reads [max] [N] [path] in that order, everything is optional', () => {
-      expect(parseAudit([])).toEqual({ max: false, count: 1, path: undefined });
-      expect(parseAudit(['max'])).toEqual({ max: true, count: 1, path: undefined });
-      expect(parseAudit(['3'])).toEqual({ max: false, count: 3, path: undefined });
-      expect(parseAudit(['max', '2', 'French'])).toEqual({ max: true, count: 2, path: 'French' });
-      expect(parseAudit(['French'])).toEqual({ max: false, count: 1, path: 'French' });
-      expect(parseAudit(['MAX'])).toEqual({ max: true, count: 1, path: undefined });
+  describe('parseAsk', () => {
+    const plain = { audit: false, max: false, count: 1, path: undefined };
+
+    it('a plain ask is a path or nothing', () => {
+      expect(parseAsk([])).toEqual(plain);
+      expect(parseAsk(['French'])).toEqual({ ...plain, path: 'French' });
     });
 
-    it('refuses N below 1 and too many words', () => {
-      expect(() => parseAudit(['0'])).toThrowError(/1 or more/);
-      expect(() => parseAudit(['max', '2', 'a', 'b'])).toThrowError(/Usage: ask r/);
+    it('-r, --random and --review are the same: the auditor', () => {
+      for (const flag of ['-r', '--random', '--review', '-R', '--RANDOM'])
+        expect(parseAsk([flag])).toEqual({ ...plain, audit: true });
+      expect(parseAsk(['-r', 'French'])).toEqual({ ...plain, audit: true, path: 'French' });
+      expect(parseAsk(['French', '--review'])).toEqual({ ...plain, audit: true, path: 'French' });
     });
 
-    it('r and random open the auditor', () => {
-      expect(isAuditWord('r')).toBeTrue();
-      expect(isAuditWord('Random')).toBeTrue();
-      expect(isAuditWord('French')).toBeFalse();
-      expect(isAuditWord(undefined)).toBeFalse();
+    it('--max takes the longest rests; --max:N takes N of them; --count:N draws N at random', () => {
+      expect(parseAsk(['-r', '--max'])).toEqual({ ...plain, audit: true, max: true });
+      expect(parseAsk(['-r', '--max:3', 'French'])).toEqual({ audit: true, max: true, count: 3, path: 'French' });
+      expect(parseAsk(['--max:2', '--random'])).toEqual({ ...plain, audit: true, max: true, count: 2 });
+      expect(parseAsk(['-r', '--count:5'])).toEqual({ ...plain, audit: true, count: 5 });
+    });
+
+    it('the old words are errors that say what to write', () => {
+      expect(() => parseAsk(['r'])).toThrowError(/ask -r/);
+      expect(() => parseAsk(['random'])).toThrowError(/ask -r/);
+      expect(parseAsk(['-r', 'r']).path).toBe('r');
+    });
+
+    it('refuses a bad count, a value on a flag, = instead of :, an unknown option, two paths, auditor options on a plain ask', () => {
+      expect(() => parseAsk(['-r', '--max:0'])).toThrowError(/1 or more/);
+      expect(() => parseAsk(['-r', '--max:x'])).toThrowError(/number of cards/);
+      expect(() => parseAsk(['-r', '--count'])).toThrowError(/needs a value/);
+      expect(() => parseAsk(['-r', '--count:2', '--max:3'])).toThrowError(/Usage: ask/);
+      expect(() => parseAsk(['-r:3'])).toThrowError(/takes no value/);
+      expect(() => parseAsk(['-r', '--max=3'])).toThrowError(/after a colon.*--max:3/);
+      expect(() => parseAsk(['-r', '--nope'])).toThrowError(/Unknown option/);
+      expect(() => parseAsk(['a', 'b'])).toThrowError(/Usage: ask/);
+      expect(() => parseAsk(['--max:3'])).toThrowError(/belong to the auditor/);
+    });
+
+    it('isAuditFlag knows the three names only', () => {
+      expect(isAuditFlag('-r')).toBeTrue();
+      expect(isAuditFlag('--Review')).toBeTrue();
+      expect(isAuditFlag('r')).toBeFalse();
+      expect(isAuditFlag('French')).toBeFalse();
+      expect(isAuditFlag(undefined)).toBeFalse();
     });
   });
 

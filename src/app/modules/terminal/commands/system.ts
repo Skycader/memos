@@ -1,5 +1,6 @@
 import { EMOJI_FONTS, FONTS, LINE_DEFAULT, LINE_MAX, LINE_MIN } from '../../core/services/font.service';
 import { TerminalCommand } from './command';
+import { readOption as readFontOption, rejectEquals as rejectFontEquals } from '../../core/models/options';
 
 /**
  * Not implemented yet. Move a line out of here when it works
@@ -163,8 +164,8 @@ export interface FontArgs {
 }
 
 /**
- * Read the arguments of `font`: a bare name is the text font (`font JetBrainsMono`), `--text=<name>`
- * and `--emoji=<name>` (`--emoji <name>` too) name the two fonts, alone or together. The emoji font
+ * Read the arguments of `font`: a bare name is the text font (`font JetBrainsMono`), `--text:<name>`
+ * and `--emoji:<name>` name the two fonts, alone or together (the name is after a colon; `--text=<name>` is an error). The emoji font
  * is never changed by a bare name
  * @throws Error with the usage when a flag is unknown, given twice or has no value
  */
@@ -175,39 +176,40 @@ export function parseFontArgs(args: string[]): FontArgs {
     if (result[key] !== undefined) throw new Error(`${FONT_USAGE} (${flag} is given twice)`);
     result[key] = value;
   };
-  for (let at = 0; at < args.length; at++) {
-    const word = args[at];
-    const flag = /^--(text|emoji)(?:=(.*))?$/.exec(word);
-    if (flag) set(flag[1] as keyof FontArgs, flag[2] ?? args[++at], `--${flag[1]}`);
-    else if (word.startsWith('--')) throw new Error(`Unknown option "${word}". ${FONT_USAGE}`);
+  for (const word of args) {
+    rejectFontEquals(word);
+    const option = readFontOption(word);
+    if (option?.flag === '--text' || option?.flag === '--emoji')
+      set(option.flag.slice(2) as keyof FontArgs, option.value, option.flag);
+    else if (option && word.startsWith('--')) throw new Error(`Unknown option "${word}". ${FONT_USAGE}`);
     else set('text', word, 'the font name');
   }
   return result;
 }
 
-const FONT_USAGE = `Usage: font [<name>] [--text=<${FONTS.join('|')}>] [--emoji=<${EMOJI_FONTS.join('|')}>] | font line <${LINE_MIN}-${LINE_MAX}|default>`;
+const FONT_USAGE = `Usage: font [<name>] [--text:<${FONTS.join('|')}>] [--emoji:<${EMOJI_FONTS.join('|')}>] | font line <${LINE_MIN}-${LINE_MAX}|default>`;
 
 export const font: TerminalCommand = {
   name: 'font',
   group: 'system',
-  usage: 'font [<name>] [--text=<name>] [--emoji=<name>] | font line [1-3|default]',
+  usage: 'font [<name>] [--text:<name>] [--emoji:<name>] | font line [1-3|default]',
   description: 'switch the font of the text or of the emoji, or the space between lines',
   why:
-    'Changes the font of the terminal text, and with --emoji the font of the emoji (they are two fonts), ' +
+    'Changes the font of the terminal text, and with --emoji: the font of the emoji (they are two fonts), ' +
     'or with `line` the space between its lines. A bare name changes only the text font. The choice is remembered.',
   examples: [
-    'font JetBrainsMono  # the text font (the same as --text=JetBrainsMono)',
-    'font --text=default  # the browser monospace font',
-    'font --emoji=NotoColorEmoji  # the bundled emoji, the same on every system',
-    'font --emoji=system  # the emoji of the system',
-    'font --text=JetBrainsMono --emoji=NotoColorEmoji  # both at once',
+    'font JetBrainsMono  # the text font (the same as --text:JetBrainsMono)',
+    'font --text:default  # the browser monospace font',
+    'font --emoji:NotoColorEmoji  # the bundled emoji, the same on every system',
+    'font --emoji:system  # the emoji of the system',
+    'font --text:JetBrainsMono --emoji:NotoColorEmoji  # both at once',
     'font  # shows the current fonts and the available ones',
     'font line 1.6  # more air between the lines (from 1 to 3)',
     'font line default  # the standard space, 1.25',
     'font line  # shows the current space',
   ],
   notes: [
-    'A bare name or --text= changes the text only; the emoji font changes only with --emoji=',
+    'A bare name or --text: changes the text only; the emoji font changes only with --emoji:. The name is after a colon; --text=Name is an error that says so',
     'default is the standard choice for both: the browser monospace font for the text, NotoColorEmoji for the emoji',
     'NotoColorEmoji is a file of the app (assets/fonts, SIL OFL), so the emoji look the same on every system; system uses the emoji of the system',
     'Tab completes the flags and the names after them',
@@ -244,19 +246,17 @@ export const font: TerminalCommand = {
   },
   async complete(partial, _ctx, before = []) {
     const starts = (name: string) => name.toLowerCase().startsWith(partial.toLowerCase());
-    /** a value after a flag: `--emoji=No` -> `--emoji=NotoColorEmoji`, also `--emoji No` */
-    const named = /^--(text|emoji)=(.*)$/i.exec(partial);
+    /** a value after a flag: `--emoji:No` -> `--emoji:NotoColorEmoji` */
+    const named = /^--(text|emoji):(.*)$/i.exec(partial);
     const valueOf = (kind: string) => (kind.toLowerCase() === 'emoji' ? [...EMOJI_FONTS, 'default'] : [...FONTS]);
     if (named) {
       const rest = named[2].toLowerCase();
       return valueOf(named[1])
         .filter((name) => name.toLowerCase().startsWith(rest))
-        .map((name) => `--${named[1].toLowerCase()}=${name}`);
+        .map((name) => `--${named[1].toLowerCase()}:${name}`);
     }
-    const last = before.at(-1)?.toLowerCase();
-    if (last === '--text' || last === '--emoji') return valueOf(last.slice(2)).filter(starts);
-    if (before.length > 0) return ['--text=', '--emoji='].filter(starts);
-    return [...FONTS, 'line', '--text=', '--emoji='].filter(starts);
+    if (before.length > 0) return ['--text:', '--emoji:'].filter(starts);
+    return [...FONTS, 'line', '--text:', '--emoji:'].filter(starts);
   },
 };
 

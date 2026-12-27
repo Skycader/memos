@@ -117,7 +117,9 @@ export const edit: TerminalCommand = {
     'edit Lzad coef:1.5  # card: its own growth instead of 2 (coef:default goes back)',
     'edit Lzad tip:`der Hund, masculine`  # card: the text /tip shows (tip: removes it)',
     'edit Lzad suspended:yes  # card: put aside, out of ask and queue (suspended:no takes it back; a leech is put aside by itself)',
-    'edit Lzad tags:#food,#street  # card: these tags exactly; tags:+food adds, tags:-food takes out, tags: clears',
+    'edit Lzad tags:food,street  # card: these tags exactly (a comma between, no #)',
+    'edit Lzad tags:-food,-street  # card: take these tags out (the minus means take out)',
+    'edit Lzad tags:  # card: clear all the tags',
     'edit German priority:30  # directory: studied before the ones with a smaller priority',
     'edit Lzad priority:50  # card: its own priority, over the one of its directory',
     'edit German priority:  # nothing after the colon (or default): inherit again',
@@ -127,7 +129,7 @@ export const edit: TerminalCommand = {
     'Numbers are the sides (of a card: its values; of a directory: their names); icon: and name: are the directory itself and are not for cards; next: and prev: are for cards only',
     'Directory: icon: sets the icon, nothing after the colon takes it away; name: sets the title, which must be unique in its directory and can not contain /',
     'priority: is for cards and directories: a whole number, the bigger the earlier it is asked (like a z-index), 0 when nothing is set anywhere; a card or directory without one takes the priority of the directory above; priority: or priority:default removes it',
-    'Card meta: max: is the longest rest (the next rest is cut to it after a right answer), coef: is the growth of the rest (above 0; with /tip it is a quarter less, never below 1), tip: is the text of /tip, tags: are for find #food; they live on the card, not in a side',
+    'Card meta: max: is the longest rest (the next rest is cut to it after a right answer), coef: is the growth of the rest (above 0; with /tip it is a quarter less, never below 1), tip: is the text of /tip, tags: is a list with a comma (tags:food,street sets exactly these, tags:-food,-street takes them out, tags: clears; no #, no +), found by find --tags:food and ls --tags:food; they live on the card, not in a side',
     'Card: only the sides you name change; the id and the schedule stay, and so do the roles of the sides you do not name',
     'Card, the first character after N: is the role of the side: ? question only (shown, never asked for), ! a side to answer. Alone (2:? and 2:!) it changes the role and keeps the value; before a text (2:?dog, 2:!dog) it sets the value too',
     'Card: ?? and !! at the start are one literal ? and one literal !, the value is ?dog or !dog and the side is a side to answer. A lone ? is a mark here, not a value (touch is different): the value ? is written 2:??',
@@ -198,7 +200,7 @@ export const edit: TerminalCommand = {
         const { before, after } = await ctx.core.editCardMeta(id, meta);
         const shownSpan = (value: number | undefined) => (value === undefined ? 'none' : formatSpan(value));
         const shownText = (value: string | undefined) => (value === undefined ? 'none' : show(value));
-        const shownTags = (value: string[] | undefined) => (value?.length ? value.map((tag) => '#' + tag).join(' ') : 'none');
+        const shownTags = (value: string[] | undefined) => (value?.length ? value.join(',') : 'none');
         const note = (name: string, was: string, now: string) => {
           if (was === now) return;
           lines.push(`  ${name}: ${was} -> ${now}`);

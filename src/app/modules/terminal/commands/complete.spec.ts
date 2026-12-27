@@ -122,43 +122,53 @@ describe('Tab completion of targets', () => {
     expect(await tab(status, 'F', ['French'])).toEqual([]);
   });
 
-  it('ask r: the words r, random, max, and a path at the end; plain `ask French` takes no more words', async () => {
-    expect(await tab(ask, 'r')).toEqual(['r', 'random']);
-    expect(await tab(ask, 'ra')).toEqual(['random']);
-    expect(await tab(ask, 'm', ['r'])).toEqual(['max']);
-    expect(await tab(ask, 'F', ['r'])).toEqual(['French']);
-    expect(await tab(ask, 'F', ['r', 'max', '3'])).toEqual(['French']);
-    expect(await tab(ask, 'm', ['r', 'max'])).toEqual([]);
+  it('ask -r: the flags -r --random --review, then --max, --max: and --count: of the auditor, and a path last; one path at most', async () => {
+    expect(await tab(ask, '-')).toEqual(['--random', '--review', '-r']);
+    expect(await tab(ask, '--ra')).toEqual(['--random']);
+    expect(await tab(ask, '--m', ['-r'])).toEqual(['--max', '--max:']);
+    expect(await tab(ask, '--c', ['-r'])).toEqual(['--count:']);
+    expect(await tab(ask, '--m', ['-r', '--max:3'])).toEqual([]);
+    expect(await tab(ask, '--max:', ['-r'])).toEqual([]);
+    expect(await tab(ask, 'F', ['-r'])).toEqual(['French']);
+    expect(await tab(ask, 'F', ['--review', '--max:3'])).toEqual(['French']);
     expect(await tab(ask, 'F', ['French'])).toEqual([]);
+    expect(await tab(ask, 'r')).toEqual([]);
   });
 
-  it('stats completes the flags -c, -calendar, -d= and one path', async () => {
-    expect(await tab(stats, '-')).toEqual(['-c', '-calendar', '-d=', '-t', '-y']);
+  it('stats completes the flags -c, --calendar, -d:, --date: and one path', async () => {
+    expect(await tab(stats, '-')).toEqual(['--calendar', '--date:', '-c', '-d:', '-t', '-y']);
     expect(await tab(stats, '-y')).toEqual(['-y']);
     expect(await tab(stats, '-t')).toEqual(['-t']);
-    expect(await tab(stats, '-ca')).toEqual(['-calendar']);
+    expect(await tab(stats, '--ca')).toEqual(['--calendar']);
+    expect(await tab(stats, '-d:07')).toEqual([]);
     expect(await tab(stats, 'F', ['-c'])).toEqual(['French']);
-    expect(await tab(stats, 'F', ['-c', '-d=07.2026'])).toEqual(['French']);
+    expect(await tab(stats, 'F', ['-c', '-d:07.2026'])).toEqual(['French']);
     expect(await tab(stats, 'S', ['French'])).toEqual([]);
   });
 
-  it('find completes the options, and a directory after -c; the text has nothing to complete', async () => {
-    expect(await tab(find, '-')).toEqual(['-c', '-f']);
-    expect(await tab(find, 'F', ['-c'])).toEqual(['French']);
-    expect(await tab(find, 'L', ['-c'])).toEqual([]);
-    expect(await tab(find, 'French/V', ['-c'])).toEqual(['French/Verbs']);
-    expect(await tab(find, '-', ['-c', 'French'])).toEqual(['-c', '-f']);
+  it('find completes the options, and a directory after --context:; the text has nothing to complete', async () => {
+    expect(await tab(find, '-')).toEqual(['--context:', '--tags:', '-c:', '-f']);
+    expect(await tab(find, '--context:F')).toEqual(['--context:French']);
+    expect(await tab(find, '-c:F')).toEqual(['-c:French']);
+    expect(await tab(find, '--context:L')).toEqual([]);
+    expect(await tab(find, '--context:French/V')).toEqual(['--context:French/Verbs']);
+    expect(await tab(find, '--t')).toEqual(['--tags:']);
+    expect(await tab(find, '--tags:fo')).toEqual([]);
+    expect(await tab(find, '-', ['--context:French'])).toEqual(['--context:', '--tags:', '-c:', '-f']);
     expect(await tab(find, '-', ['chat'])).toEqual([]);
     expect(await tab(find, 'x', ['-f'])).toEqual([]);
   });
 
-  it('ls completes its own words and the criteria after -s, never a directory or a card', async () => {
+  it('ls completes its own words and the criteria after --sort:, never a directory or a card', async () => {
     expect(await tab(ls, 'fu')).toEqual(['full']);
-    expect(await tab(ls, '-a')).toEqual(['-all']);
+    expect(await tab(ls, '--a')).toEqual(['--all']);
+    expect(await tab(ls, '--p')).toEqual(['--page:']);
+    expect(await tab(ls, '--ta')).toEqual(['--tags:']);
+    expect(await tab(ls, '--so')).toEqual(['--sort:']);
     expect(await tab(ls, 'F')).toEqual([]);
     expect(await tab(ls, 'L')).toEqual([]);
-    expect(await tab(ls, 'rep', ['-s'])).toEqual(['repeat-in', 'repeat-in:asc', 'repeat-in:desc']);
-    expect(await tab(ls, 'ro', ['c', '-s'])).toEqual(['rotten', 'rotten:asc', 'rotten:desc']);
+    expect(await tab(ls, '--sort:rep')).toEqual(['--sort:repeat-in', '--sort:repeat-in:asc', '--sort:repeat-in:desc']);
+    expect(await tab(ls, '-s:ro', ['c'])).toEqual(['-s:rotten', '-s:rotten:asc', '-s:rotten:desc']);
   });
 });
 

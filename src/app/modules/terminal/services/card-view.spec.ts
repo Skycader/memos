@@ -51,7 +51,7 @@ describe('card-view: show <id>', () => {
     expect(text).toMatch(/coef\s+1.5/);
     expect(text).toMatch(/laps\s+3/);
     expect(text).toMatch(/fails\s+1/);
-    expect(text).toMatch(/tags\s+#food/);
+    expect(text).toMatch(/tags\s+food/);
     expect(text).toMatch(/tip\s+a tip/);
     expect(text).toMatch(/aside\s+yes/);
     expect(cardBlock(card({ next: NOW - 1 }), ['A', 'B'], '/x', NOW).join('\n')).toMatch(/next\s+due/);

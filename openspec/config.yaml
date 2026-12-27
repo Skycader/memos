@@ -21,19 +21,25 @@ context: |
   2->1, 2->3, 3->1, 3->2 for 3 sides; 1->2, 2->1 for 2), indexed by spec.round (default 0,
   never reset by null). Never use Math.random() for side selection. A wrong answer keeps the same
   pair; only a successful answer advances spec.round.
-  `ask random` / `ask r` is an independent auditor for cards outside the due queue (next > now,
+  `ask -r` (= `--random` = `--review`; the words `ask r` / `ask random` are refused) is an independent auditor for cards outside the due queue (next > now,
   not suspended): a correct answer leaves prev/next unchanged (never call succeed() there),
   increments spec.review and spec.round but not laps; a fail is a standard fail (nullify, fails+1,
   leech, due at once) and resets spec.review to 0; an official successful repeat (right/same in
-  ask) also resets spec.review to 0. `ask r max` ranks by interval (next - prev) desc, then
-  spec.review asc, then id. Randomness is allowed only to choose the card in plain `ask r`, never
+  ask) also resets spec.review to 0. `ask -r --max` ranks by interval (next - prev) desc, then
+  spec.review asc, then id (`--max:N` takes N, `--count:N` draws N at random). Randomness is allowed only to choose the card in plain `ask -r`, never
   to choose sides. No lastAudit timestamps, no cooldown, no second schedule.
   `ls` sorting: `rotten = max(0, now - next) / max(next - prev, MIN_INTERVAL)` (0 while not due),
-  named "rotten", not "integrity"; 6h overdue of 24h = 25%, 10h of 100h = 10%. `ls -s` requires a
+  named "rotten", not "integrity"; 6h overdue of 24h = 25%, 10h of 100h = 10%. `ls --sort:` (or `-s:`) requires a
   criterion (`rotten|r`, `interval|i`, `last-repeat|last`, `repeat-in|in`, `queue|q`) with optional
   `:asc|:desc`; defaults are rotten desc, interval desc, last-repeat desc, repeat-in asc; queue is
-  fixed dueOrder followed by the rest; ties break by id. `-all` removes the card limit and implies
-  -s queue unless an explicit -s is given. `page[:size]` skips (page-1)*size with size default 10.
+  fixed dueOrder followed by the rest; ties break by id. `--all` removes the card limit and implies
+  --sort:queue unless an explicit --sort: is given. `--page:page[:size]` skips (page-1)*size with size default 10; `--tags:a,b` keeps cards with all the tags.
+  OPTION SYNTAX (core/models/options.ts, one for every command): a value is after a colon, split at the FIRST one (`--page:3:5`,
+  `--sort:queue:desc`, `-d:12.2026`, `--text:JetBrainsMono`, `--context:French`); lists use a comma (never `|`); boolean flags have no colon
+  (`-c -r -t -y -f --all --recursive --full --no-log --dry-run`); `--name=value` is an error that shows the colon form; old `ls 3:5`,
+  `ls -s x`, `ask r`, `find -c X` are errors. Tags have no `#` and no `+`: `edit <id> tags:a,b` sets exactly these, `tags:-a,-b`
+  takes out, `tags:` clears; `find --tags:a,b` and `ls --tags:a,b` look for cards with all of them (find: a text too, both must fit).
+  Card/directory DSL (`N:value`, `icon:`, `name:`, `next:`, `max:`, `coef:`, `priority:`, `suspended:`, `N:?`/`N:!`) is not CLI options.
   Directories are always shown in full with no cap. Cards are gathered recursively only at `/`,
   otherwise direct only. Sort before slicing; do not change table columns.
   `spec.born` is the birth of a card: unix ms, set once by CoreService.touch (the same `now` as
@@ -47,18 +53,18 @@ context: |
   merging into an existing directory keeps its born. Not shown in ls/find, not in `edit`.
   `rm -rf <title or id>` (also -fr, -r) is exactly `rmdir` (one shared function in commands/edit.ts);
   plain `rm <id>` removes a card only, and a flag never removes a card.
-  `ls` lists only the cards that lie in the directory (the root has none); `ls -r` / `-recursive` lists the cards of the whole
+  `ls` lists only the cards that lie in the directory (the root has none); `ls -r` / `--recursive` lists the cards of the whole
   tree under it (sides named Side 1, 2 ...), cut to a page. mkdir and touch answer with chips (📁 directory added / 🗃 card added,
   🏷 id); an error is one dark red chip: a white ! sign (src/assets/svg/warning.svg, from perk-tree, white by default, `color` paints it) and the reason in it.
   `ls` shows the icon of a directory in a column of its own (`id icon name sides`), `-` when it has none.
   `status [path]` is a read-only dashboard (repeat/status.ts, pure): due / total, next (due now or in dd:hh:mm), today reviewed
   = right/same + fail (wrong is NOT shown or counted, postpone is apart), integrity = (totalPower - atRisk) / totalPower with
   power = intervalOf(card), suspended cards are not due and have no power, 100% when no power; bars of 10 chars (▰▱), icons ⏰︎ ☰ ❐.
-  `stats -c|-calendar [-y | -t | -d=YYYY|MM.YYYY|DD.MM.YYYY] [path]` is the calendar of the review log
+  `stats -c|--calendar [-y | -t | -d:YYYY|MM.YYYY|DD.MM.YYYY] [path]` (`--date:` is the long `-d:`) is the calendar of the review log
   (repeat/calendar.ts) as VERTICAL ASCII HISTOGRAMS, no cal-like grid and no day table: a month by days (default), -y a year by
-  months, -t / -d=DD.MM.YYYY a day by the hour. repeated = right + wrong + fail (the attempts of stats; postponing is not in a
+  months, -t / -d:DD.MM.YYYY a day by the hour. repeated = right + wrong + fail (the attempts of stats; postponing is not in a
   bar, only counted apart in the total line). Y axis auto-scaled in steps 1, 2, 5, 10, 20, 50 (at most 10 rows); -d/-t/-y need -c,
-  -t excludes -d and -y, -y takes only -d=YYYY. The plain stats prints a hint about it. Tab: complete(partial, ctx, before) gets the
+  -t excludes -d and -y, -y takes only -d:YYYY. The plain stats prints a hint about it. Tab: complete(partial, ctx, before) gets the
   words typed before the last one; commands/targets.ts has the helpers (cards where a card is taken,
   directories where a directory is, both only for edit, null and the first word of mv).
   `show <card id>` prints one card whole (services/card-view.ts: every side uncut, role [answer] / [question only], schedule and
@@ -73,7 +79,7 @@ context: |
   `mkdir [icon] <title> [sides...]`: the first word is the icon only when it is exactly one emoji (core/models/title.ts,
   isIcon); a title has 2+ characters, only letters, digits, single spaces, - and _ (no /, ., .., emoji, special
   characters), checked by mkdir and by edit name:. Old directories and imports are not checked.
-  `font [<name>] [--text=<name>] [--emoji=<name>]`: two fonts, text (default, JetBrainsMono) and emoji
+  `font [<name>] [--text:<name>] [--emoji:<name>]`: two fonts, text (default, JetBrainsMono) and emoji
   (NotoColorEmoji = the bundled assets/fonts/NotoColorEmoji.N.woff2, 11 files of 2 MB cut by unicode-range, OFL, the default; system); a bare name changes
   the text only. Twemoji was dropped by the owner. CSS: --font-text, --font-emoji, data-font, data-emoji.
   The prompt draws the path as chips: `╭─axl@memos / (🌎 Languages) / (🇩🇪 German)`, a round faint gray chip per directory with

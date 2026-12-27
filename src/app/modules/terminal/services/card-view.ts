@@ -50,7 +50,7 @@ export function cardBlock(card: Card, fields: string[], where: string, now: numb
     ['coef', spec.coef === undefined ? '-' : String(spec.coef)],
     ['laps', String(spec.laps ?? 0)],
     ['fails', String(spec.fails ?? 0)],
-    ['tags', spec.tags?.length ? spec.tags.map((tag) => '#' + tag).join(' ') : '-'],
+    ['tags', spec.tags?.length ? spec.tags.join(',') : '-'],
     ['tip', spec.tip ?? '-'],
     ['aside', spec.suspended ? 'yes' : '-'],
   ];

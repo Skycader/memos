@@ -1,13 +1,14 @@
 import { Review } from '../database/services/db';
+import { noValue, readOption, rejectEquals } from '../core/models/options';
 import { percent, Period, summarize } from './stats';
 
 /**
  * The calendar view of the review log: `stats -c`, as vertical ASCII histograms. Pure: the time is
  * given, nothing is read here. Days are local days, like `today` in stats.
  *
- *   month (default)  one bar per day of the month        stats -c [-d=MM.YYYY]
- *   year             one bar per month                   stats -c -y [-d=YYYY]
- *   day              one bar per hour of the day         stats -c -t | -d=DD.MM.YYYY
+ *   month (default)  one bar per day of the month        stats -c [--date:MM.YYYY]
+ *   year             one bar per month                   stats -c -y [--date:YYYY]
+ *   day              one bar per hour of the day         stats -c -t | --date:DD.MM.YYYY
  *
  * What is counted as "repeated" is an attempt, the same as in stats: a right answer (`right`,
  * `same`), a wrong one (`wrong`) or a start over (`fail`). `postpone` is not an attempt: it is not
@@ -16,7 +17,7 @@ import { percent, Period, summarize } from './stats';
  */
 
 export const CALENDAR_USAGE =
-  'Usage: stats [-c|-calendar] [-y | -t | -d=YYYY|MM.YYYY|DD.MM.YYYY] [path]';
+  'Usage: stats [-c|--calendar] [-y | -t | -d:YYYY|MM.YYYY|DD.MM.YYYY] [path]';
 
 /** the first year that can be asked for (the log has times from 1970 on) */
 export const MIN_YEAR = 1970;
@@ -29,7 +30,7 @@ export type CalendarDate =
 
 export interface StatsArgs {
   calendar: boolean;
-  /** a date given with -d=; undefined: see calendarView */
+  /** a date given with -d: or --date:; undefined: see calendarView */
   date?: CalendarDate;
   /** -t: today */
   today: boolean;
@@ -77,39 +78,48 @@ export function parseCalendarDate(text: string): CalendarDate {
 }
 
 /**
- * The arguments of `stats`: a path (at most one), `-c` or `-calendar`, and what to show:
- * `-t` today, `-y` the year, `-d=<date>` (`-d <date>` works too). The flags `-t`, `-y` and `-d` need
- * `-c`, so a typo does not silently print the plain table; `-t` can not go with `-d` or `-y`, and
+ * The arguments of `stats`: a path (at most one), `-c` or `--calendar` (`-calendar` too), and what to show:
+ * `-t` today, `-y` the year, `-d:<date>` or `--date:<date>` (a colon between the name and the date). The flags `-t`, `-y` and
+ * `-d` need `-c`, so a typo does not silently print the plain table; `-t` can not go with `-d` or `-y`, and
  * `-y` takes only a year in `-d`
  * @throws Error with the reason
  */
 export function parseStatsArgs(args: string[]): StatsArgs {
   const result: StatsArgs = { calendar: false, today: false, year: false };
   let dateText: string | undefined;
-  for (let at = 0; at < args.length; at++) {
-    const word = args[at];
-    if (word === '-c' || word === '-calendar') result.calendar = true;
-    else if (word === '-t') result.today = true;
-    else if (word === '-y') result.year = true;
-    else if (word.startsWith('-d=') || word === '-d') {
-      if (dateText !== undefined) throw new Error(`${CALENDAR_USAGE} (-d is given twice)`);
-      dateText = word === '-d' ? (args[++at] ?? '') : word.slice(3);
-    } else if (word.startsWith('-')) throw new Error(`Unknown option "${word}". ${CALENDAR_USAGE}`);
-    else if (result.path === undefined) result.path = word;
-    else throw new Error(CALENDAR_USAGE);
+  for (const word of args) {
+    rejectEquals(word);
+    const option = readOption(word);
+    if (option === undefined) {
+      if (result.path !== undefined) throw new Error(CALENDAR_USAGE);
+      result.path = word;
+    } else if (option.flag === '-c' || option.flag === '-calendar' || option.flag === '--calendar') {
+      noValue(option, CALENDAR_USAGE);
+      result.calendar = true;
+    } else if (option.flag === '-t') {
+      noValue(option, CALENDAR_USAGE);
+      result.today = true;
+    } else if (option.flag === '-y') {
+      noValue(option, CALENDAR_USAGE);
+      result.year = true;
+    } else if (option.flag === '-d' || option.flag === '--date') {
+      if (dateText !== undefined) throw new Error(`${CALENDAR_USAGE} (${option.flag} is given twice)`);
+      /** the date is checked below; a missing one is a bad date with the shapes in the message */
+      dateText = option.value ?? '';
+    } else throw new Error(`Unknown option "${word}". ${CALENDAR_USAGE}`);
   }
   if (!result.calendar) {
-    if (dateText !== undefined) throw new Error(`-d needs the calendar: stats -c -d=${dateText || 'MM.YYYY'}`);
+    if (dateText !== undefined) throw new Error(`-d needs the calendar: stats -c -d:${dateText || 'MM.YYYY'}`);
     if (result.today) throw new Error('-t needs the calendar: stats -c -t');
     if (result.year) throw new Error('-y needs the calendar: stats -c -y');
   }
   if (result.today && dateText !== undefined)
-    throw new Error('-t (today) and -d= can not be used together: choose one day');
+    throw new Error('-t (today) and -d: can not be used together: choose one day');
   if (result.today && result.year) throw new Error('-t (today) and -y (year) can not be used together: choose one');
   if (dateText !== undefined) {
     result.date = parseCalendarDate(dateText);
     if (result.year && result.date.kind !== 'year')
-      throw new Error(`-y shows a year: use -d=YYYY (for example -d=2026), not "${dateText}"`);
+      throw new Error(`-y shows a year: use -d:YYYY (for example -d:2026), not "${dateText}"`);
   }
   return result;
 }
@@ -132,7 +142,7 @@ export function repeated(row: { right: number; wrong: number; fail: number }): n
 /** the line of the plain `stats` that tells the calendar exists */
 export const CALENDAR_HINT =
   'More: stats -c (this month by days, as bars), stats -c -y (the year), stats -c -t (today by the hour), ' +
-  'stats -c -d=MM.YYYY (a month), stats -c -d=DD.MM.YYYY (a day)';
+  'stats -c --date:MM.YYYY (a month), stats -c --date:DD.MM.YYYY (a day)';
 
 
 /** one bar of a histogram: its label on the X axis and what it counts */

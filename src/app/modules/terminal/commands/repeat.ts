@@ -17,7 +17,8 @@ import {
 import { CardView, Chip, CommandContext, TerminalCommand } from './command';
 import { LEECH_TAG } from '../../repeat/meta';
 import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
-import { chooseAudit, isAuditWord, parseAudit } from '../../repeat/audit';
+import { ASK_USAGE, chooseAudit, parseAsk } from '../../repeat/audit';
+import { readOption } from '../../core/models/options';
 import { percent, periods } from '../../repeat/stats';
 import { CALENDAR_HINT, calendarChart, calendarView, parseStatsArgs } from '../../repeat/calendar';
 import { renderStatus, statusOf } from '../../repeat/status';
@@ -104,7 +105,7 @@ interface Outcome {
 /**
  * Show one card until it is answered, moved or the user leaves. Everything that happens to the
  * card is written to the review log (`how` says when, and whether a tip was used)
- * @param audit the card is not due (`ask r`): a right answer keeps `prev` and `next` as they are
+ * @param audit the card is not due (`ask -r`): a right answer keeps `prev` and `next` as they are
  * (succeed() would cut a long rest down to the age of the card), the rest is a normal fail
  */
 async function askOne(
@@ -317,10 +318,10 @@ export const nullifyCommand: TerminalCommand = {
 };
 
 /**
- * `ask r [max] [N] [path]`: audit cards that are not due. Only the choice of the card is random
+ * `ask -r [--max[:N]] [--count:N] [path]`: audit cards that are not due. Only the choice of the card is random
  */
-async function audit(args: string[], ctx: CommandContext): Promise<void> {
-  const { max, count, path } = parseAudit(args);
+async function audit(parsed: { max: boolean; count: number; path?: string }, ctx: CommandContext): Promise<void> {
+  const { max, count, path } = parsed;
   const here = ctx.terminal.getPath();
   const target = path !== undefined ? await ctx.terminal.resolve(here, path) : here;
   const owner = target.at(-1)?.id ?? '/';
@@ -360,8 +361,8 @@ async function audit(args: string[], ctx: CommandContext): Promise<void> {
 export const ask: TerminalCommand = {
   name: 'ask',
   group: 'repeat',
-  usage: 'ask [path] | ask r [max] [N] [path]',
-  description: 'repeat the cards that are due, one by one; ask r checks cards that are not due',
+  usage: 'ask [path] | ask -r|--random|--review [--max[:N]] [--count:N] [path]',
+  description: 'repeat the cards that are due, one by one; ask -r checks cards that are not due',
   why:
     'Enters the repetition mode: shows a card that is due, you type the answer, and the card ' +
     'comes back later, the later the more you know it. The cards under the path are asked ' +
@@ -369,8 +370,9 @@ export const ask: TerminalCommand = {
   examples: [
     'ask  # the cards of this directory and of the ones below it',
     'ask French  # only the cards of French',
-    'ask r  # the auditor: one random card that is NOT due, to check that it is still known (ask random too)',
-    'ask r max 3 French  # the 3 cards of French with the longest rest, the least audited first',
+    'ask -r  # the auditor: one random card that is NOT due, to check that it is still known (--random and --review do the same)',
+    'ask -r --max:3 French  # the 3 cards of French with the longest rest, the least audited first',
+    'ask -r --count:5  # 5 random cards that are not due',
     '/postpone 60m  # inside: put this card off for an hour',
     '/forgot  # inside: start the card over (a fail) and see the right answer, to remember it',
     '/help  # inside: the commands of the mode',
@@ -385,17 +387,16 @@ export const ask: TerminalCommand = {
     'The side to type is never random: a card walks all ordered pairs of its sides, 1>2, 2>1 for two sides; 1>2, 1>3, 2>1, 2>3, 3>1, 3>2 for three (the side before > is shown, after it is typed). The place in the cycle is kept on the card (spec.round): it moves on only after a right answer (/same too), a wrong answer shows the same pair again, /postpone, /nullify and null keep it',
     'Letters are compared in any case, spaces around and between words do not count',
     'Every answer, wrong one and /postpone is written to the review log (see stats); a card that was started over 8 times becomes a leech: it gets the tag leech and is put aside (suspended), out of ask and queue',
-    'ask r [max] [N] [path] (ask random) is the auditor: it takes only cards that are NOT due and not put aside, the blind spot of ask (a card recalled after 150 days rests 300, and a forgotten one would be found 290 days late). Plain ask r draws at random (never the same card twice in a call); max takes the longest rest (next - prev) first, then the least audited (review), then the id; N cards per call, 1 by default',
-    'In ask r a right answer changes neither prev nor next (the rest is confirmed, not made longer or shorter): spec.review grows by 1 and spec.round moves to the next pair of sides, laps does not. A wrong answer is only written to the review log. /nullify is a standard fail: the card is due at once, fails + 1, a leech after 8. The review count goes back to 0 on a fail and on a right answer in the official ask; a wrong answer, /postpone and null leave it. Random is only the choice of the card, never of the side',
+    'ask -r [--max[:N]] [--count:N] [path] (-r, --random and --review are one flag) is the auditor: it takes only cards that are NOT due and not put aside, the blind spot of ask (a card recalled after 150 days rests 300, and a forgotten one would be found 290 days late). Plain ask -r draws at random (never the same card twice in a call); --max takes the longest rest (next - prev) first, then the least audited (review), then the id; --max:3 takes 3 cards, --count:3 draws 3 at random; 1 card by default. The value is after a colon; the old ask r and ask random are not read',
+    'In ask -r a right answer changes neither prev nor next (the rest is confirmed, not made longer or shorter): spec.review grows by 1 and spec.round moves to the next pair of sides, laps does not. A wrong answer is only written to the review log. /nullify is a standard fail: the card is due at once, fails + 1, a leech after 8. The review count goes back to 0 on a fail and on a right answer in the official ask; a wrong answer, /postpone and null leave it. Random is only the choice of the card, never of the side',
     'While the mode lasts every line is an answer or a /command, not a command of the terminal',
   ],
   async run(args, ctx) {
-    if (isAuditWord(args[0])) return await audit(args.slice(1), ctx);
-    const rest = args;
-    if (rest.length > 1) throw new Error('Usage: ask [path] | ask r [max] [N] [path]');
+    const parsed = parseAsk(args);
+    if (parsed.audit) return await audit(parsed, ctx);
 
     const here = ctx.terminal.getPath();
-    const target = rest.length === 1 ? await ctx.terminal.resolve(here, rest[0]) : here;
+    const target = parsed.path !== undefined ? await ctx.terminal.resolve(here, parsed.path) : here;
     const owner = target.at(-1)?.id ?? '/';
     const now = Date.now();
     const { total, due, nextAt } = await dueCards(ctx, owner, now);
@@ -435,21 +436,26 @@ export const ask: TerminalCommand = {
     ]);
   },
   async complete(partial, ctx, before = []) {
-    /** `ask [path]`: the first word may be r/random (the audit), after it max, then a path last */
-    const audit = isAuditWord(before[0]);
-    const words = audit
-      ? before.includes('max') ? [] : startingWith(['max'], partial)
-      : before.length === 0 ? startingWith(['r', 'random'], partial) : [];
-    /** plain ask takes one path; ask r a path after its words */
-    const withPath = audit || before.length === 0;
-    return [...(partial === '' ? [] : words), ...(withPath ? await pathNames(partial, ctx) : [])];
+    /** `ask [path]`: the flags first, the path last (one path at most); after -r the options of the auditor too */
+    const typed = before.map((word) => readOption(word)?.flag);
+    const audit = typed.some((flag) => ['-r', '--random', '--review'].includes(flag ?? ''));
+    const typedPath = before.some((word) => readOption(word) === undefined);
+    if (partial.startsWith('-')) {
+      /** a value after a colon is typed by the user: `--max:` stays open, a number is not completed */
+      if (partial.includes(':')) return [];
+      const flags = audit
+        ? ['--max', '--max:', '--count:'].filter((flag) => !typed.includes(flag.replace(':', '')))
+        : ['-r', '--random', '--review'];
+      return startingWith(flags, partial);
+    }
+    return typedPath ? [] : await pathNames(partial, ctx);
   },
 };
 
 export const stats: TerminalCommand = {
   name: 'stats',
   group: 'repeat',
-  usage: 'stats [-c|-calendar] [-y | -t | -d=YYYY|MM.YYYY|DD.MM.YYYY] [path]',
+  usage: 'stats [-c|--calendar] [-y | -t | -d:YYYY|MM.YYYY|DD.MM.YYYY] [path]',
   description: 'how the repetition went: today, 7 days, all the time; -c as bar charts',
   why:
     'Reads the review log (every answer, wrong answer and postponing of ask) and prints how many cards were ' +
@@ -461,22 +467,22 @@ export const stats: TerminalCommand = {
     'stats French  # only French',
     'stats /  # everything',
     'stats -c  # this month: a bar per day',
-    'stats -calendar French  # the same, only French',
-    'stats -c -d=07.2026  # July 2026, a bar per day',
+    'stats --calendar French  # the same, only French',
+    'stats -c --date:07.2026  # July 2026, a bar per day (-d:07.2026 does the same)',
     'stats -c -y  # this year: a bar per month',
-    'stats -c -y -d=2025  # the year 2025 (stats -c -d=2025 does the same)',
+    'stats -c -y -d:2025  # the year 2025 (stats -c -d:2025 does the same)',
     'stats -c -t  # today: a bar per hour',
-    'stats -c -d=22.03.2026  # 22 March 2026: a bar per hour',
+    'stats -c --date:22.03.2026  # 22 March 2026: a bar per hour',
   ],
   notes: [
     'An attempt is an answer: right (also /same), wrong or a start over (/nullify); postponing is not an attempt',
     'accuracy = right / all attempts; a card answered right after two wrong answers is 1 right and 2 wrong',
     'today is since midnight, 7 days is today and the six days before it',
     'It also says how many cards are leeches (put aside after 8 start-overs)',
-    '-c (or -calendar) draws vertical bars: X is the day, the month or the hour, Y is how many were repeated, scaled to the biggest bar in steps of 1, 2, 5, 10, 20, 50 ...; a day with data is at least one block high',
+    '-c (or --calendar) draws vertical bars: X is the day, the month or the hour, Y is how many were repeated, scaled to the biggest bar in steps of 1, 2, 5, 10, 20, 50 ...; a day with data is at least one block high',
     'repeated = right + wrong + fail: the answers of the review log, a card answered three times counts three; postponing is not repeated, it is only counted apart in the total line under the chart',
-    'Without a date -c is the current month; -y is the current year; -t is today; -d=MM.YYYY is a month, -d=YYYY (or -y -d=YYYY) a year, -d=DD.MM.YYYY a day. The days are local days',
-    '-d, -y and -t need -c; -t can not be used with -d or -y; -y takes only a year in -d; a date that does not exist (13.2026, 31.04.2026) is an error',
+    'Without a date -c is the current month; -y is the current year; -t is today; -d:MM.YYYY (or --date:MM.YYYY) is a month, -d:YYYY (or -y -d:YYYY) a year, -d:DD.MM.YYYY a day: the value is after a colon. The days are local days',
+    '-d (--date), -y and -t need -c; -t can not be used with -d or -y; -y takes only a year in -d; a date that does not exist (13.2026, 31.04.2026) is an error',
     'The path is the same as in the plain stats: the cards under it, the current directory by default',
   ],
   async run(args, ctx) {
@@ -520,11 +526,10 @@ export const stats: TerminalCommand = {
     );
   },
   async complete(partial, ctx, before = []) {
-    /** the date of -d= is typed by the user: only the flags and the one path are offered */
-    if (partial.startsWith('-')) return startingWith(['-c', '-calendar', '-y', '-t', '-d='], partial);
-    if (before.at(-1) === '-d') return [];
+    /** the date of -d: is typed by the user: only the flags and the one path are offered */
+    if (partial.startsWith('-')) return partial.includes(':') ? [] : startingWith(['-c', '--calendar', '-y', '-t', '-d:', '--date:'], partial);
     /** one path at most: a path that is already typed is not offered twice */
-    const typedPath = before.some((word) => !word.startsWith('-'));
+    const typedPath = before.some((word) => readOption(word) === undefined);
     return typedPath ? [] : await pathNames(partial, ctx);
   },
 };

@@ -59,22 +59,21 @@ export interface TagsEdit {
 }
 
 /**
- * One tag as it is kept: no `#`, lower case. Letters, digits, `_` and `-` only
+ * One tag as it is kept: lower case. Letters, digits, `_` and `-` only (no `#`: a tag is typed as food, not as #food)
  * @throws Error on anything else
  */
 export function normalizeTag(text: string): string {
-  const tag = text.trim().replace(/^#/, '').toLocaleLowerCase();
-  if (!/^[\p{L}\p{N}_-]+$/u.test(tag)) throw new Error(`A tag is a word like food or #food, not "${text}"`);
+  const tag = text.trim().toLocaleLowerCase();
+  if (!/^[\p{L}\p{N}_-]+$/u.test(tag)) throw new Error(`A tag is a word like food (no #, no spaces), not "${text}"`);
   return tag;
 }
 
 /**
- * `tags:` words, comma separated
- *   #food,#street  ->  set: the tags are exactly these
- *   +food,+street  ->  add
- *   -food          ->  take out
+ * A list of tags as typed after `--tags:` (the same word list is `tags:` of edit), comma separated
+ *   food,street    ->  set: the tags are exactly these
+ *   -food,-street  ->  take these out (the minus is the only mark: "take out")
  *   (nothing)      ->  none: the tags are cleared
- * a list is either plain tags or +/- ones, not both
+ * a list is either plain tags or -ones, not both
  * @throws Error on a bad tag or a mixed list
  */
 export function parseTags(text: string): TagsEdit {
@@ -84,13 +83,21 @@ export function parseTags(text: string): TagsEdit {
     .filter((word) => word !== '');
   if (words.length === 0) return { set: [] };
 
-  const add = words.filter((word) => word.startsWith('+')).map((word) => normalizeTag(word.slice(1)));
+  const marked = words.find((word) => /^[#+]/.test(word));
+  if (marked !== undefined) throw new Error(`A tag has no ${marked[0]}: write ${marked.slice(1) || 'food'}${marked[0] === '+' ? ' (tags:food,street sets the list, tags:-food takes one out)' : ''}`);
   const remove = words.filter((word) => word.startsWith('-')).map((word) => normalizeTag(word.slice(1)));
-  const plain = words.filter((word) => !/^[+-]/.test(word)).map(normalizeTag);
-  if (plain.length > 0 && add.length + remove.length > 0)
-    throw new Error('Tags: either a list (#food,#street) or changes (+food,-street), not both');
+  const plain = words.filter((word) => !word.startsWith('-')).map(normalizeTag);
+  if (plain.length > 0 && remove.length > 0)
+    throw new Error('Tags: either a list (food,street) or a list to take out (-food,-street), not both');
   if (plain.length > 0) return { set: [...new Set(plain)] };
-  return { ...(add.length ? { add } : {}), ...(remove.length ? { remove } : {}) };
+  return { remove: [...new Set(remove)] };
+}
+
+/** a plain list of tags to look for (`--tags:food,people`): every one is a tag, none is to be taken out */
+export function parseTagFilter(text: string): string[] {
+  const edit = parseTags(text);
+  if (edit.remove) throw new Error(`Tags to look for are plain words: --tags:food,people, not "${text}"`);
+  return edit.set ?? [];
 }
 
 /** the tags after an edit, sorted and without repeats */
@@ -161,7 +168,7 @@ export function markLeech(spec: CardSPEC): CardSPEC {
 }
 
 /**
- * what happened to a card in `ask` that the counters count; `audit` is a right answer of `ask r`
+ * what happened to a card in `ask` that the counters count; `audit` is a right answer of `ask -r`
  * given before the card was due
  */
 export type Result = 'right' | 'fail' | 'audit';

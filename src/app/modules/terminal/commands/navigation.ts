@@ -2,6 +2,8 @@ import { cardTable, dirTable } from '../services/listing';
 import { LS_PAGE_SIZE, LsSort, parseSort, slicePage, SORT_WORDS, sortCards } from '../services/ls-sort';
 import { TerminalCommand } from './command';
 import { pathNames, startingWith } from './targets';
+import { readOption, rejectEquals, valueOf } from '../../core/models/options';
+import { parseTagFilter } from '../../repeat/meta';
 
 export const cd: TerminalCommand = {
   name: 'cd',
@@ -50,16 +52,18 @@ export const pwd: TerminalCommand = {
   },
 };
 
-const LS_USAGE = 'Usage: ls [d|c|dc] [full|-f] [-r] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]';
+const LS_USAGE =
+  'Usage: ls [d|c|dc] [full|-f] [-r] [--all] [--sort:<criterion[:asc|:desc]>] [--tags:<tag,tag>] [--page:<page[:size]>]';
 
 /**
  * What ls was asked for. In any order:
  * · d or -d: directories, c or -c: cards, dc or -dc: both; nothing given means both
- * · f, -f, full or -full: the full table of cards, with the meta fields and the counters
- * · -r or -recursive: the cards of the whole tree under the directory, not only the ones that lie in it
- * · -all: no limit of cards, in the order of the queue unless `-s` says another
- * · -s <criterion[:asc|:desc]>: the order of the cards (see ls-sort.ts); a bare -s is an error
- * · page or page:size: the piece of the sorted cards to show (the first page, 10 cards, by default)
+ * · f, -f, full, -full or --full: the full table of cards, with the meta fields and the counters
+ * · -r, -recursive or --recursive: the cards of the whole tree under the directory, not only the ones that lie in it
+ * · --all (-all too): no limit of cards, in the order of the queue unless `--sort:` says another
+ * · --sort:<criterion[:asc|:desc]> (or -s:...): the order of the cards (see ls-sort.ts); the value is after the first colon
+ * · --tags:food,people: only the cards that have every one of these tags (a plain list, no #)
+ * · --page:<page[:size]>: the piece of the sorted cards to show (the first page, 10 cards, by default)
  */
 export function lsOptions(args: string[]) {
   let dirs = false;
@@ -70,12 +74,18 @@ export function lsOptions(args: string[]) {
   let page: number | undefined;
   let size: number | undefined;
   let sort: LsSort | undefined;
+  let tags: string[] | undefined;
 
-  for (let at = 0; at < args.length; at++) {
-    const arg = args[at];
-    if (/^\d+(:\d+)?$/.test(arg)) {
+  for (const arg of args) {
+    rejectEquals(arg);
+    const option = readOption(arg);
+    const word = arg.toLowerCase();
+
+    if (option?.flag === '--page') {
       if (page !== undefined) throw new Error(LS_USAGE);
-      const [first, second] = arg.split(':');
+      const [first, second, ...extra] = valueOf(option, LS_USAGE).split(':');
+      if (!/^\d+$/.test(first) || (second !== undefined && !/^\d+$/.test(second)) || extra.length > 0)
+        throw new Error(LS_USAGE);
       page = Number(first);
       if (page < 1) throw new Error('Pages are counted from 1');
       if (second !== undefined) {
@@ -84,20 +94,26 @@ export function lsOptions(args: string[]) {
       }
       continue;
     }
-    if (arg.toLowerCase() === '-all') {
+    if (/^\d+(:\d+)?$/.test(arg)) throw new Error(`The page is an option now: --page:${arg} (${LS_USAGE})`);
+    if (option?.flag === '--sort' || option?.flag === '-s') {
+      if (sort !== undefined) throw new Error(LS_USAGE);
+      sort = parseSort(valueOf(option, LS_USAGE));
+      continue;
+    }
+    if (option?.flag === '--tags') {
+      if (tags !== undefined) throw new Error(LS_USAGE);
+      tags = parseTagFilter(valueOf(option, LS_USAGE));
+      continue;
+    }
+    if (['-all', '--all'].includes(word)) {
       all = true;
       continue;
     }
-    if (['-r', '-recursive'].includes(arg.toLowerCase())) {
+    if (['-r', '-recursive', '--recursive'].includes(word)) {
       recursive = true;
       continue;
     }
-    if (arg === '-s') {
-      if (sort !== undefined || at + 1 >= args.length) throw new Error(LS_USAGE);
-      sort = parseSort(args[++at]);
-      continue;
-    }
-    if (['f', '-f', 'full', '-full'].includes(arg.toLowerCase())) {
+    if (['f', '-f', 'full', '-full', '--full'].includes(word)) {
       full = true;
       continue;
     }
@@ -114,16 +130,17 @@ export function lsOptions(args: string[]) {
     full,
     all,
     recursive,
-    /** -all brings the order of the queue, unless another one is asked for */
+    /** --all brings the order of the queue, unless another one is asked for */
     sort: sort ?? (all ? ({ key: 'queue', desc: true } as LsSort) : undefined),
+    tags: tags ?? [],
     page: page ?? 1,
     size: size ?? LS_PAGE_SIZE,
-    /** -all without a page: every card, no cut */
+    /** --all without a page: every card, no cut */
     whole: all && page === undefined,
   };
 }
 
-/** the `-s` of an order, as it is typed: for the hint of the next page */
+/** the `--sort:` of an order, as it is typed: for the hint of the next page */
 function sortWord(sort: LsSort): string {
   return sort.key === 'queue' ? 'queue' : `${sort.key}:${sort.desc ? 'desc' : 'asc'}`;
 }
@@ -131,25 +148,27 @@ function sortWord(sort: LsSort): string {
 export const ls: TerminalCommand = {
   name: 'ls',
   group: 'navigation',
-  usage: 'ls [d|c|dc] [full|-f] [-r] [-all] [-s <criterion[:asc|:desc]>] [page[:size]]',
+  usage: 'ls [d|c|dc] [full|-f] [-r] [--all] [--sort:<criterion[:asc|:desc]>] [--tags:<tag,tag>] [--page:<page[:size]>]',
   description: 'list directories and cards here, as tables, sorted if you want',
   why:
     'Shows what is in the current directory as two tables: directories and cards, with their ids ' +
     '(rm and edit need the id of a card). With full the cards also show everything they carry ' +
-    'besides their sides. With -s the cards come in the order you ask for, for example the most rotten first.',
+    'besides their sides. With --sort: the cards come in the order you ask for, for example the most rotten first.',
   examples: [
     'ls  # all directories and the first 10 cards',
     'ls d  # only directories (ls -d works too)',
     'ls c  # only cards (ls -c works too)',
     'ls -r  # the cards of this directory and of all the ones below it, cut to a page (ls -recursive works too)',
-    'ls -r -s rotten  # the same, the most rotten first',
+    'ls -r --sort:rotten  # the same, the most rotten first',
     'ls full  # cards with priority, max, coef, laps, fails, rew, best, tags and tip (ls f too)',
-    'ls -s rotten  # the most rotten cards first (ls -s r)',
-    'ls -s i:asc  # the shortest rest first',
-    'ls -all  # every card, in the order of the queue',
-    'ls -all 2:100  # 100 cards from the 101st, in the order of the queue',
-    'ls c f 2  # the second page of 10 cards, in full',
-    'ls 3:5  # cards 11 to 15',
+    'ls --sort:rotten  # the most rotten cards first (--sort:r and -s:r do the same)',
+    'ls --sort:i:asc  # the shortest rest first',
+    'ls --tags:food,people  # only the cards that have both tags',
+    'ls --all  # every card, in the order of the queue',
+    'ls --all --page:2:100  # 100 cards from the 101st, in the order of the queue',
+    'ls c f --page:2  # the second page of 10 cards, in full',
+    'ls --page:3:5  # cards 11 to 15',
+    'ls --page:3:5 --sort:rotten:desc --tags:food,people  # the options go together, in any order',
   ],
   notes: [
     'Directories are always all of them, with no limit; the cards are cut: a page is 10 cards, page:size sets the size',
@@ -157,7 +176,9 @@ export const ls: TerminalCommand = {
     '-s rotten (r): how much of its own rest a card has spent late, 0 while it is not due; interval (i): next - prev; last-repeat (last): now - prev; repeat-in (in): next - now; queue (q): the order of ask, due cards first, then the rest',
     'The default directions are rotten, interval and last-repeat from the biggest, repeat-in from the smallest; :asc and :desc change them (not for queue); equal cards go by id',
     'rotten is not the need of ask: it is not divided by coef, so 6 h late with a rest of 24 h is 25%',
-    '-all takes the limit off and sorts as queue, unless -s says another order; -s alone with nothing after it is an error',
+    '--all (-all too) takes the limit off and sorts as queue, unless --sort: says another order',
+    'An option with a value has the value after a colon, split at the FIRST one: --page:3:5 is page 3 of size 5, --sort:queue:desc is the criterion queue, the direction desc. A flag without a value (-r, -f, --all, --recursive, --full) has no colon. The old ls 3:5, ls -s rotten and --page=3 are errors that say what to write',
+    '--tags:food,people keeps the cards that have ALL the tags of the list (a comma, no spaces, no #); the tags are set by edit <id> tags:food,street',
     'ls lists only the cards that lie directly in this directory. The root / has no cards (they are not allowed there), so ls in / shows directories only',
     '-r (-recursive) lists the cards of the whole tree under the directory: in Languages with French, German and Italian it shows the cards of all three, cut to a page like any listing (-s sorts them, -all takes the limit off in the order of the queue)',
     'With -r the sides are called Side 1, Side 2 ...: the directories below may name them differently',
@@ -167,10 +188,14 @@ export const ls: TerminalCommand = {
     'Without full, prio shows only when a card on the page has a priority',
   ],
   async run(args, ctx) {
-    const { dirs, cards, full, all, recursive, sort, page, size, whole } = lsOptions(args);
+    const { dirs, cards, full, all, recursive, sort, tags, page, size, whole } = lsOptions(args);
     const here = ctx.terminal.getCDI();
     const now = Date.now();
     const scope = await ctx.core.listScope(here, { dirs, cards }, recursive);
+    /** the tags filter comes first: the pages count only the cards that stay */
+    if (tags.length > 0) scope.cards = scope.cards.filter((card) => tags.every((tag) => card.spec.tags?.includes(tag)));
+    /** the tags filter comes first: the pages count only the cards that stay */
+    if (tags.length > 0) scope.cards = scope.cards.filter((card) => tags.every((tag) => card.spec.tags?.includes(tag)));
 
     /** sorted first, cut after */
     const sorted = sort
@@ -194,19 +219,24 @@ export const ls: TerminalCommand = {
         (dirs && !cards ? 'd ' : cards && !dirs ? 'c ' : '') +
         (full ? 'full ' : '') +
         (recursive ? '-r ' : '') +
-        (all ? '-all ' : '') +
-        (sort && !(all && sort.key === 'queue') ? `-s ${sortWord(sort)} ` : '');
+        (all ? '--all ' : '') +
+        (sort && !(all && sort.key === 'queue') ? `--sort:${sortWord(sort)} ` : '') +
+        (tags.length > 0 ? `--tags:${tags.join(',')} ` : '');
       const more = size === LS_PAGE_SIZE ? `${page + 1}` : `${page + 1}:${size}`;
-      const next = page < pages ? ` (ls ${filter}${more} for the next page)` : '';
+      const next = page < pages ? ` (ls ${filter}--page:${more} for the next page)` : '';
       if (lines.length > 0) lines.push('');
       lines.push(`╰─ page ${page} of ${pages}${next}`);
     }
     if (lines.length > 0) ctx.out(lines.join('\n'));
   },
   async complete(partial, _ctx, before = []) {
-    const words = ['d', 'c', 'dc', 'full', '-d', '-c', '-f', '-r', '-recursive', '-all', '-s'];
-    /** after `-s` the criteria are offered, with the directions; ls takes no directory */
-    const criteria = SORT_WORDS.flatMap((name) => [name, `${name}:asc`, `${name}:desc`]);
-    return startingWith(before.at(-1) === '-s' ? criteria : words, partial);
+    const words = ['d', 'c', 'dc', 'full', '-d', '-c', '-f', '-r', '--recursive', '--all', '--sort:', '--tags:', '--page:'];
+    /** after `--sort:` (or `-s:`) the criteria are offered, with the directions; ls takes no directory */
+    const sorted = /^(--sort:|-s:)(.*)$/i.exec(partial);
+    if (sorted) {
+      const criteria = SORT_WORDS.flatMap((name) => [name, `${name}:asc`, `${name}:desc`]);
+      return startingWith(criteria, sorted[2]).map((name) => sorted[1] + name);
+    }
+    return startingWith(words, partial);
   },
 };

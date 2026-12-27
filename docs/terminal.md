@@ -89,9 +89,9 @@ A command that takes one of a fixed set of values (`font`, `theme`) follows one 
 called bare it shows the current value **and** the available ones, a wrong value says
 `Usage: ... <a|b>`, and `complete` returns the values so Tab finishes them.
 
-`font [<name>] [--text=<name>] [--emoji=<name>]` sets two fonts: the text (`default`, `JetBrainsMono`) and the emoji
-(`NotoColorEmoji`, the bundled file and the default, or `system`). A bare name or `--text=` changes the text only; the emoji
-change only with `--emoji=`. Both are checked before anything is written. They are the CSS variables `--font-text` and
+`font [<name>] [--text:<name>] [--emoji:<name>]` sets two fonts: the text (`default`, `JetBrainsMono`) and the emoji
+(`NotoColorEmoji`, the bundled file and the default, or `system`). A bare name or `--text:` changes the text only; the emoji
+change only with `--emoji:` (the value is after a colon; `--text=Name` is an error that says so). Both are checked before anything is written. They are the CSS variables `--font-text` and
 `--font-emoji` (`data-font`, `data-emoji` on `<html>`), remembered as `memos.font` and `memos.emoji`.
 
 `font line <1-3|default>` sets the space between the lines (the CSS `line-height`, 1.25 by default;
@@ -176,16 +176,21 @@ aB3x  Un chat   A cat        due
 - Cards: `id`, a column per side named after the sides of the directory (a question only side starts with `?`), `next`
   (`due`, or `in dd:hh:mm`). `prio` appears when a card on the page has a priority.
 - **`ls full`** (or `ls f`, `-f`) adds what a card carries besides its sides: `rest` (the planned wait), `prio`, `max`,
-  `coef`, `laps`, `fails`, `rew` (early repeats of `ask r`), `best` (the longest rest it ever had), `tags`, `tip`; `-` is a field that is not set.
-  It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter, `full`, `-all`, `-s` and the size.
-- **The directories are always all of them**, with no limit. **The cards are cut**: a page is 10 cards by default; `ls 2`
-  is cards 11 to 20, `ls 2:100` skips 100 and shows 100 (`page:size`). A page that does not exist is an error.
+  `coef`, `laps`, `fails`, `rew` (early repeats of `ask -r`), `best` (the longest rest it ever had), `tags`, `tip`; `-` is a field that is not set.
+  It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter, `full`, `--all`, `--sort:`, `--tags:` and the size.
+- **The directories are always all of them**, with no limit. **The cards are cut**: a page is 10 cards by default; `ls --page:2`
+  is cards 11 to 20, `ls --page:2:100` skips 100 and shows 100 (`--page:page:size`). A page that does not exist is an error.
+  **The syntax of options:** an option with a value has it after a colon, split at the **first** `:` (so `--page:3:5` is page 3,
+  size 5 and `--sort:queue:desc` is the criterion `queue`, the direction `desc`); a flag without a value has no colon (`-r`, `-f`,
+  `--all`, `--recursive`, `--full`). The old `ls 3:5`, `ls -s rotten` and `--page=3` are errors that say what to write. Code: `core/models/options.ts`.
+- **`--tags:food,people`** keeps the cards that have **all** the tags of the list (a comma, no spaces, no `#`); the pages count
+  the cards that stay.
 - **Scope.** `ls` lists only the cards that lie **directly** in the directory. The root `/` has no cards (they are not allowed
   there), so `ls` in `/` prints directories only. **`ls -r`** (`-recursive`) lists the cards of the **whole tree** under the
   directory (`listScope(..., recursive)`); the sides of such a table are `Side 1`, `Side 2` ..., the directories below may name
   them differently. The directories in the table are the direct children either way.
-- **`-s <criterion[:asc|:desc]>`** sorts the cards **before** they are cut, so a page is a piece of the sorted list.
-  A bare `-s` is an error. Equal cards go by id.
+- **`--sort:<criterion[:asc|:desc]>`** (or `-s:`) sorts the cards **before** they are cut, so a page is a piece of the sorted list.
+  A bare `--sort` is an error. Equal cards go by id.
 
   | Criterion | Short | Order by | Default |
   | --- | --- | --- | --- |
@@ -195,13 +200,13 @@ aB3x  Un chat   A cat        due
   | `repeat-in` | `in` | the time to the next repeat, `next - now` (negative: already late) | smallest first |
   | `queue` | `q` | the order of `ask` (priority, need, id) for the cards that are due, then the others by `next` | fixed |
 
-  `:asc` and `:desc` set the direction of the first four (`ls -s i:asc` is the shortest rest first); the order of the queue
+  `:asc` and `:desc` set the direction of the first four (`ls --sort:i:asc` is the shortest rest first); the order of the queue
   has none. `rotten` is **not** the need of `ask`: it is not divided by `coef` (6 h late with a rest of 24 h is 25%, 10 h late
   with a rest of 100 h is 10%), so it is a measure of decay, not of the order of study. Code: `repeat/rotten.ts`,
   `terminal/services/ls-sort.ts`.
-- **`-all`** takes the limit of cards off and sorts as `queue`, unless `-s` says another order (`ls -all -s r`).
-  With a page it is the piece after it: `ls -all 2` skips 10, `ls -all 2:100` skips 100 and shows 100.
-- `find [-f] <text>` prints the found cards the same way, one table per directory under its path; `-f` is the full table.
+- **`--all`** (`-all` too) takes the limit of cards off and sorts as `queue`, unless `--sort:` says another order (`ls --all --sort:r`).
+  With a page it is the piece after it: `ls --all --page:2` skips 10, `ls --all --page:2:100` skips 100 and shows 100.
+- `find [-f] [--tags:a,b] [<text>]` prints the found cards the same way, one table per directory under its path; `-f` is the full table.
 
 ### The queue (`queue`, alias `que`)
 
@@ -257,10 +262,10 @@ Due is `next <= now` without the cards put aside, as in `queue`. Integrity is `(
 card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. No scheduler rule is
 changed. A flag or two paths are an error; Tab completes a directory.
 
-**`stats -c` / `stats -calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure: it makes the lines, the command
+**`stats -c` / `stats --calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure: it makes the lines, the command
 only parses the arguments and prints them). It draws **vertical ASCII histograms** (`█`): the X axis is the days of the month
-(`stats -c`, the default, or `-d=MM.YYYY`), the months of a year (`-y`, or `-d=YYYY`) or the hours of a day (`-t`, or
-`-d=DD.MM.YYYY`), the Y axis is how many were repeated. The scale follows the biggest bar: up to 10 it is a row per repeat, above it
+(`stats -c`, the default, or `-d:MM.YYYY`, long `--date:MM.YYYY`), the months of a year (`-y`, or `-d:YYYY`) or the hours of a day (`-t`, or
+`-d:DD.MM.YYYY`), the Y axis is how many were repeated. The scale follows the biggest bar: up to 10 it is a row per repeat, above it
 at most 10 rows in steps of 1, 2, 5, 10, 20, 50 ...; a bar with data is at least one block, an empty period is an empty plot (0..5),
 never a division by zero. A bar is 2 characters wide for days and hours, 3 for months (`Jan`); every day is labelled, the hours
 `00 03 06 09 12 15 18 21 23` (all 24 are counted). **What is "repeated":** `right + wrong + fail`, the attempts of the log, as in
@@ -286,26 +291,26 @@ are question only: `edit <id> 2:?` / `2:!` / `2:?text` / `2:!text`, `??` and `!!
 side (`touch ?...`) is always shown and never typed, the others take turns. It goes through `export` and `import` inside `spec`.
 Code: `repeat/schedule.ts` (`sidePairs`, `planRound`), `repeat/meta.ts` (`tally`).
 
-### The auditor (`ask r`, `ask random`)
+### The auditor (`ask -r`, `--random`, `--review`)
 
-`ask r [max] [N] [path]` checks cards that are **not due**: the blind spot of `ask`. With the plain rule `age * coef` a card
-recalled after 150 days rests 300; if it is forgotten after 10, `ask` finds out 290 days late. `ask r` pulls such a card
+`ask -r [--max[:N]] [--count:N] [path]` checks cards (`-r`, `--random` and `--review` are one flag; the old `ask r` and `ask random` are errors that say `ask -r`) that are **not due**: the blind spot of `ask`. With the plain rule `age * coef` a card
+recalled after 150 days rests 300; if it is forgotten after 10, `ask` finds out 290 days late. `ask -r` pulls such a card
 out of the right part of the queue. It takes only the cards under the path (the current directory by default) with
 `next > now` that are not put aside (`suspended`); the due ones stay with `ask`. Nothing to audit is not an error
 (`Nothing to audit now`). It is the same screen as `ask` (a chip says `audit`), with `/postpone`, `/nullify`, `/same`,
 `/tip`, `/help`, `/exit`.
 
-- `ask r` draws a card at random (uniform). `ask r 3` draws three, never the same card twice in a call.
+- `ask -r` draws a card at random (uniform). `ask -r --count:3` draws three, never the same card twice in a call.
   Random is **only the choice of the card**: the side is still `planRound` by `spec.round` (see above).
-- `ask r max` is not random: the longest rest first (`next - prev`), then the fewest audits (`review`), then the id.
-  Because a right answer adds 1 to `review`, the next `ask r max` goes on to another, equally long card. `ask r max 5 French`.
+- `ask -r --max` is not random (`--max:N` takes N cards): the longest rest first (`next - prev`), then the fewest audits (`review`), then the id.
+  Because a right answer adds 1 to `review`, the next `ask -r --max` goes on to another, equally long card. `ask -r --max:5 French`.
 - **A right answer** changes neither `prev` nor `next`: the rest is confirmed, not shortened (`succeed()` would cut a rest
   of 290 days down to twice the age of the card) and not made longer. `spec.review` grows by 1, `spec.round` moves to the
   next pair of sides, `laps` and `maxReached` stay. The review log gets a `right` line with `rest = next - prev`.
 - **A wrong answer** is only a `wrong` line: the same card and the same pair are shown again, `review` stays.
 - **`/nullify`** is a standard fail: the card is due at once, `fails + 1`, a leech after 8, `review` back to 0.
 - `review` (shown as `rew` in `ls full` and `find -f`) is a plain integer, not kept at 0. It goes back to 0 on a fail
-  (`/nullify` in `ask` or `ask r`), on `null <card>` / `null <dir>`, and on a right answer in the official `ask` (`right`
+  (`/nullify` in `ask` or `ask -r`), on `null <card>` / `null <dir>`, and on a right answer in the official `ask` (`right`
   and `/same`). A wrong answer and `/postpone` leave it. It goes through `export` and `import` inside `spec`.
 
 There is no timestamp, cooldown or second schedule, and no new kind in the log. Code: `repeat/audit.ts` (pure),
@@ -313,7 +318,7 @@ There is no timestamp, cooldown or second schedule, and no new kind in the log. 
 
 **Leeches.** A card that lost its rest down to zero `LEECH_FAILS` (8) times is a leech: it gets the tag `leech` and is
 **put aside** (`spec.suspended`): `ask` and `queue` skip it (`queue` says how many are put aside), `ls full` shows `yes` under
-`aside`, `find #leech` finds it. What to do with it: rewrite it, remove it, or take it back with `edit <id> suspended:no`
+`aside`, `find --tags:leech` finds it. What to do with it: rewrite it, remove it, or take it back with `edit <id> suspended:no`
 (and `suspended:yes` puts any card aside by hand). A card that already has the tag is not put aside again, so a card you
 took back stays in the queue. Counted by `fails`, that is by `/nullify` in `ask`; a wrong answer is not a fail.
 
@@ -327,16 +332,16 @@ carry them in the `spec` cell). Set with `edit <card id> ...`, the words can go 
 | `max:1d` | the longest rest: after a right answer the next rest is cut to it (`30m`, `2h`, `1d`, `01:00:00`); `max:` removes it |
 | `coef:1.5` | the own growth of the rest instead of 2 (a number above 0, up to 100); `coef:default` goes back |
 | `tip:`text`` | the text `/tip` shows; `tip:` removes it |
-| `tags:#food,#street` | these tags exactly; `tags:+food` adds, `tags:-food` takes out, `tags:` clears |
+| `tags:food,street` | these tags exactly (a comma, no `#`, no `+`); `tags:-food,-street` takes these out, `tags:` clears |
 
 The order of a right answer: the growth (`coef`, else 2) -> the cut to `max`. With a **tip** the growth is a
 quarter less (`2` becomes `1.5` as before, an own `coef` is multiplied by `0.75` and never goes below `1`).
-Without a tip text `/tip` still shows the answer with hidden letters. `find #food #street` finds the cards that
-have **all** the tags (a search by tags; with any other word the words are a plain text).
+Without a tip text `/tip` still shows the answer with hidden letters. `find --tags:food,street` (or `ls --tags:food,street`) finds the cards that
+have **all** the tags (with a text too, the sides must hold it as well).
 
 Four **counters** are plain numbers on the card, no log of when: `laps` (right answers, also `/same`),
 `fails` (the rest was lost down to zero: `/nullify` in `ask`; a wrong answer is not a fail, it changes nothing),
-`maxReached` (the longest rest the card ever had, never made smaller), `review` (early repeats of `ask r`, see below). The `null` command does **not** reset the first three; it only sets `review` back to 0.
+`maxReached` (the longest rest the card ever had, never made smaller), `review` (early repeats of `ask -r`, see below). The `null` command does **not** reset the first three; it only sets `review` back to 0.
 The code is in `repeat/meta.ts` and `repeat/schedule.ts`; every spec of an old card has none of these fields.
 
 ### Starting over from the terminal (`nullify`, alias `null`)
@@ -366,14 +371,15 @@ together with sides: `edit Lzad 2:chien next:now`. The report shows the old and 
 
 ## Search (`find`)
 
-`find [-c <directory>]... <text>` looks for the text in the sides of the cards, ignoring case; a part of
+`find [--context:<directory>]... [-f] [--tags:<tag,tag>] [<text>]` looks for the text in the sides of the cards, ignoring case; a part of
 a side is enough. The words after the options are one text, so ``find Un chat`` is ``find `Un chat` ``.
 Each card is printed under the full path of its directory, every part with its own icon (`/🌎 Languages/🇫🇷 French`), with the number of cards at the end.
 
 - `find Un chat`: the current directory and everything under it.
-- `find -c French Un chat`: only in the directories titled `French` (all of them, wherever they are).
-- `find -c aB3x Un chat` / `find -c /French/Verbs Un chat`: by id or by path.
-- `-c` can be repeated: `find -c French -c Spanish chat`.
+- `find --context:French Un chat` (or `-c:French`): only in the directories titled `French` (all of them, wherever they are).
+- `find --context:aB3x Un chat` / `find --context:/French/Verbs Un chat`: by id or by path.
+- `--context:` can be repeated: `find --context:French --context:Spanish chat`. The old `find -c French` and `--context=French` are errors.
+- `find --tags:food,street`: by tags; `find --tags:food chat`: tag and text together.
 - Nothing found prints `Nothing found`, which is not an error. `find` never changes data.
 
 ## Keys
@@ -388,13 +394,13 @@ while nothing is focused, the keys go to the input; shortcuts with Ctrl, Cmd or 
 
 Tab completes the command name, or the last word through the command's `complete(partial, ctx, before)`:
 `before` is the words typed between the command name and the last word, so a command knows the position
-(`rm -rf <Tab>`, the second word of `mv`, the word after `find -c`). A name typed in full wins over longer ones
+(`rm -rf <Tab>`, the second word of `mv`, the word after `find --context:`). A name typed in full wins over longer ones
 (`rm` + Tab gives `rm `, not a list with `rmdir`). What each command offers (the helpers are in `commands/targets.ts`; a
 directory is a title or an id, a card an id, both are those of the current directory unless a path is typed):
 
 | Command | Offers |
 | --- | --- |
-| `cd`, `queue` (`que`), `ask`, `stats` | directories only, as a path level by level (`French/Ve` -> `French/Verbs`), by title or id; `queue` also `full`, `ask` also `r`, `random`, `max`, `stats` also `-c`, `-calendar`, `-d=` |
+| `cd`, `queue` (`que`), `ask`, `stats` | directories only, as a path level by level (`French/Ve` -> `French/Verbs`), by title or id; `queue` also `full`, `ask` also `-r`, `--random`, `--review`, `--max:`, `--count:`, `stats` also `-c`, `--calendar`, `-d:`, `--date:`; `ls` also `--page:`, `--sort:<criterion>`, `--tags:`; `find` also `--context:<directory>`, `--tags:`; `font` also `--text:<name>`, `--emoji:<name>` |
 | `rmdir`, `rm -rf`, `-fr`, `-r` | directories (title, id) |
 | `rm` | cards (id); after `-` the flags |
 | `edit`, `null`, `nullify` | the first word: a card (id) or a directory (title, id); the `N:value` words are not completed |

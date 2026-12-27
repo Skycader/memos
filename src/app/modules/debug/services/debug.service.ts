@@ -203,6 +203,12 @@ export class DebugService {
         rootVar('--font').includes('Segoe UI Emoji');
       this.font.setEmoji(userEmoji);
       check(
+        'font: --text:Name and --emoji:Name set the fonts; --text=Name is an error that shows the colon',
+        (await shell?.capture('font --text=default'))?.err.includes('--text:default') === true &&
+          (await shell?.capture('font --emoji'))?.err.includes('needs a name') === true,
+        ''
+      );
+      check(
         'font --emoji: NotoColorEmoji and system are applied and remembered, separately from the text font',
         notoApplied && systemApplied && this.font.current === userFont,
         `noto: ${notoApplied}, system: ${systemApplied}`
@@ -504,18 +510,18 @@ export class DebugService {
           rowsOf(text, word === 'DIR' ? 'Directories' : 'Cards').length;
         const idsOf = (text: string) => rowsOf(text, 'Cards').map((row) => row.split(/\s+/)[0]);
         const page1 = (await run('ls')).out;
-        const page2 = (await run('ls 2')).out;
-        const page5 = (await run('ls 5')).out;
+        const page2 = (await run('ls --page:2')).out;
+        const page5 = (await run('ls --page:5')).out;
         check(
           'ls: the first page has all the directories, then 10 cards, and says "page 1 of 5"',
           count(page1, 'DIR') === 3 &&
             count(page1, 'CARD') === 10 &&
             page1.includes('page 1 of 5') &&
-            page1.includes('ls 2 for the next page'),
+            page1.includes('ls --page:2 for the next page'),
           page1.split('\n').slice(-2).join(' | ')
         );
         check(
-          'ls 2 and ls 5: the next pages keep all the directories, the last one has no next-page hint',
+          'ls --page:2 and --page:5: the next pages keep all the directories, the last one has no next-page hint',
           count(page2, 'DIR') === 3 &&
             count(page2, 'CARD') === 10 &&
             page2.includes('page 2 of 5') &&
@@ -526,8 +532,8 @@ export class DebugService {
         const allIds = [
           ...idsOf(page1),
           ...idsOf(page2),
-          ...idsOf((await run('ls 3')).out),
-          ...idsOf((await run('ls 4')).out),
+          ...idsOf((await run('ls --page:3')).out),
+          ...idsOf((await run('ls --page:4')).out),
           ...idsOf(page5),
         ];
         check(
@@ -541,16 +547,16 @@ export class DebugService {
           count(cardPage, 'DIR') === 0 &&
             count(cardPage, 'CARD') === 10 &&
             cardPage.includes('page 1 of 5') &&
-            cardPage.includes('ls c 2 for the next page') &&
-            (await run('ls 3 c')).out.includes('page 3 of 5') &&
+            cardPage.includes('ls c --page:2 for the next page') &&
+            (await run('ls --page:3 c')).out.includes('page 3 of 5') &&
             (await run('ls d')).out.includes('page') === false
         );
-        const farPage = await run('ls 6');
+        const farPage = await run('ls --page:6');
         check(
           'ls: a page that does not exist, page 0 and two page numbers are errors',
           farPage.err.includes('no page 6') &&
-            (await run('ls 0')).err.includes('counted from 1') &&
-            (await run('ls 1 2')).err.includes('Usage: ls'),
+            (await run('ls --page:0')).err.includes('counted from 1') &&
+            (await run('ls --page:1 --page:2')).err.includes('Usage: ls'),
           farPage.err
         );
         check(
@@ -597,69 +603,72 @@ export class DebugService {
             .join('');
         await run('cd SortDir');
         check(
-          'ls -s: rotten (r) puts the more rotten first: 25% before 10% before not due',
-          order((await run('ls c -s rotten')).out) === '123' && order((await run('ls c -s r')).out) === '123'
+          'ls --sort: rotten (r) puts the more rotten first: 25% before 10% before not due',
+          order((await run('ls c --sort:rotten')).out) === '123' && order((await run('ls c --sort:r')).out) === '123'
         );
         check(
-          'ls -s: interval is the longest first by default (3, 2, 1), i:asc reverses it',
-          order((await run('ls c -s interval')).out) === '321' && order((await run('ls c -s i:asc')).out) === '123'
+          'ls --sort: interval is the longest first by default (3, 2, 1), i:asc reverses it',
+          order((await run('ls c --sort:interval')).out) === '321' && order((await run('ls c --sort:i:asc')).out) === '123'
         );
         check(
-          'ls -s: last-repeat (last) is now - prev from the biggest, repeat-in (in) from the soonest',
-          order((await run('ls c -s last')).out) === '321' &&
-            order((await run('ls c -s in')).out) === '213' &&
-            order((await run('ls c -s in:desc')).out) === '312' &&
-            order((await run('ls c -s rotten:asc')).out).length === 3
+          'ls --sort: last-repeat (last) is now - prev from the biggest, repeat-in (in) from the soonest',
+          order((await run('ls c --sort:last')).out) === '321' &&
+            order((await run('ls c --sort:in')).out) === '213' &&
+            order((await run('ls c --sort:in:desc')).out) === '312' &&
+            order((await run('ls c --sort:rotten:asc')).out).length === 3
         );
         check(
-          'ls -s queue: the order of ask, due cards first, then the rest; a direction does not change it',
-          order((await run('ls c -s queue')).out) === '123' &&
-            order((await run('ls c -s q:asc')).out) === '123' &&
-            order((await run('ls c -all')).out) === '123'
+          'ls --sort:queue: the order of ask, due cards first, then the rest; a direction does not change it',
+          order((await run('ls c --sort:queue')).out) === '123' &&
+            order((await run('ls c --sort:q:asc')).out) === '123' &&
+            order((await run('ls c --all')).out) === '123'
         );
 
-        const sd = await run('ls d -s rotten');
+        const sd = await run('ls d --sort:rotten');
         check(
           'ls: all 12 directories are listed, there is no cap on them; the cards stay 3',
           rowsOf(sd.out, 'Directories').length === 12 && rowsOf((await run('ls')).out, 'Directories').length === 12
         );
         check(
-          'ls -s: a bare -s, an unknown criterion, a bad direction, page 0 and size 0 are errors',
-          (await run('ls -s')).err.includes('Usage: ls') &&
-            (await run('ls -s nope')).err.includes('Sort by rotten') &&
-            (await run('ls -s r:up')).err.includes('Sort by rotten') &&
-            (await run('ls 0')).err.includes('counted from 1') &&
-            (await run('ls 1:0')).err.includes('1 card or more')
+          'ls --sort: a bare --sort, an unknown criterion, a bad direction, page 0, size 0, the old -s and 3:5 and = are errors',
+          (await run('ls --sort')).err.includes('needs a value') &&
+            (await run('ls --sort:nope')).err.includes('Sort by rotten') &&
+            (await run('ls --sort:r:up')).err.includes('Sort by rotten') &&
+            (await run('ls -s rotten')).err.includes('Usage: ls') &&
+            (await run('ls 3:5')).err.includes('--page:3:5') &&
+            (await run('ls --page=3')).err.includes('--page:3') &&
+            (await run('ls --page:0')).err.includes('counted from 1') &&
+            (await run('ls --page:1:0')).err.includes('1 card or more')
         );
 
         /** page:size on the sorted list: 3 cards, size 2 */
-        const sizeTwo = await run('ls c -s i 1:2');
-        const sizeTwoB = await run('ls c -s i 2:2');
+        const sizeTwo = await run('ls c --sort:i --page:1:2');
+        const sizeTwoB = await run('ls c --sort:i --page:2:2');
         check(
-          'ls page:size: 2 cards a page, cut after sorting (3, 2 then 1); the hint keeps the order and the size',
+          'ls --page:N:SIZE: 2 cards a page, cut after sorting (3, 2 then 1); the hint keeps the order and the size',
           order(sizeTwo.out) === '32' &&
             order(sizeTwoB.out) === '1' &&
             sizeTwo.out.includes('page 1 of 2') &&
-            sizeTwo.out.includes('ls c -s interval:desc 2:2 for the next page') &&
-            (await run('ls c -all 2:2')).out.includes('page 2 of 2'),
+            sizeTwo.out.includes('ls c --sort:interval:desc --page:2:2 for the next page') &&
+            (await run('ls c --all --page:2:2')).out.includes('page 2 of 2'),
           sizeTwo.out
         );
         check(
-          'ls -all: no limit of cards (the order of the queue); -all 2 skips 10 and shows the rest',
-          rowsOf((await run('ls c -all')).out, 'Cards').length === 3 &&
-            rowsOf((await run('ls c -all 2')).out, 'Cards').length === 0 &&
-            (await run('ls c -all -s i')).out.includes('page') === false
+          'ls --all: no limit of cards (the order of the queue); --all --page:2 skips 10 and shows the rest',
+          rowsOf((await run('ls c --all')).out, 'Cards').length === 3 &&
+            rowsOf((await run('ls c --all --page:2')).out, 'Cards').length === 0 &&
+            (await run('ls c --all --sort:i')).out.includes('page') === false
         );
         await run('cd ..');
 
         /** the root has no cards; ls lists only the cards that lie in the directory, ls -r the whole tree under it */
         await run('cd /');
-        const rootList = (await run('ls c -all')).out;
-        const rootTree = (await run('ls c -all -r')).out;
+        const rootList = (await run('ls c --all')).out;
+        const rootTree = (await run('ls c --all -r')).out;
         await run('cd /' + TEST_TITLE);
-        const nestedList = (await run('ls c -all')).out;
-        const nestedTree = (await run('ls c -all -r')).out;
-        const nestedLong = (await run('ls c -all -recursive')).out;
+        const nestedList = (await run('ls c --all')).out;
+        const nestedTree = (await run('ls c --all -r')).out;
+        const nestedLong = (await run('ls c --all --recursive')).out;
         check(
           'ls: no cards at /, only the direct ones in a directory; ls -r lists the cards of the whole tree under it',
           idsOf(rootList).length === 0 &&
@@ -723,8 +732,8 @@ export class DebugService {
         );
         await run('cd French');
         const french1 = (await run('ls')).out;
-        const french2 = (await run('ls 2')).out;
-        const french3 = (await run('ls 3')).out;
+        const french2 = (await run('ls --page:2')).out;
+        const french3 = (await run('ls --page:3')).out;
         const leChat = /le chat\s+\/lə ʃa\/\s+cat/;
         check(
           'seed: French has 26 cards, 3 pages of ls (10, 10 and 6)',
@@ -1261,10 +1270,10 @@ export class DebugService {
             findWords.out.includes('Found 3 cards'),
           findWords.out + findWords.err
         );
-        const findOne = await run('find -c FindA Un chat');
-        const findById = await run(`find -c ${findA} Un chat`);
-        const findQuotedText = await run('find -c FindA `Un chat`');
-        const findPath = await run(`find -c FindA/FindDeep Un chat`);
+        const findOne = await run('find --context:FindA Un chat');
+        const findById = await run(`find --context:${findA} Un chat`);
+        const findQuotedText = await run('find --context:FindA `Un chat`');
+        const findPath = await run(`find --context:FindA/FindDeep Un chat`);
         check(
           'find -c: only in the named directory (and below it), by title, by id or by path, with or without quotes',
           findOne.out.includes('Found 2 cards') &&
@@ -1279,7 +1288,7 @@ export class DebugService {
         await run('cd FindA');
         await run('edit FindDeep icon:🐶');
         await run('cd ..');
-        const findIcon = await run('find -c FindA Un chat');
+        const findIcon = await run('find --context:FindA Un chat');
         check(
           'find: every part of the path has its own icon right before its title (/🌎 Languages/🇫🇷 French); a directory without an icon has none',
           findIcon.out.includes('/🐱 FindA\n') &&
@@ -1288,19 +1297,21 @@ export class DebugService {
             findIcon.out.includes('/QuestionOnly/'),
           findIcon.out
         );
-        const findTwo = await run('find -c FindDeep -c FindOther chat');
+        const findTwo = await run('find --context:FindDeep -c:FindOther chat');
         const findNone = await run('find zzzqq');
-        const findNoDir = await run('find -c Nowhere chat');
+        const findNoDir = await run('find --context:Nowhere chat');
         const findNoText = await run('find');
-        const findNoName = await run('find -c FindA');
+        const findNoName = await run('find --context:FindA');
         check(
-          'find: several -c add up, no match is said and is not an error, a missing directory or text is an error',
+          'find: several --context: add up, no match is said and is not an error, a missing directory or text is an error',
           findTwo.out.includes('Found 2 cards') &&
             findNone.out === 'Nothing found' &&
             findNone.err === '' &&
             findNoDir.err.includes('There is no directory') &&
             findNoText.err.includes('Usage: find') &&
-            findNoName.err.includes('Usage: find'),
+            findNoName.err.includes('Usage: find') &&
+            (await run('find --context FindA chat')).err.includes('needs a directory') &&
+            (await run('find --context=FindA chat')).err.includes('--context:FindA'),
           findTwo.out + findNone.out + findNoDir.err
         );
 
@@ -1534,8 +1545,8 @@ export class DebugService {
             (await tab('stats TabA')) === 'stats TabA' &&
             (await tab('stats -c TabA')) === 'stats -c TabA' &&
             (await tab('null TabA')) === 'null TabA' &&
-            (await tab('find -c TabA')) === 'find -c TabA',
-          `${await tab('mv tabcard TabA')} | ${await tab('stats -c TabA')} | ${await tab('find -c TabA')}`
+            (await tab('find --context:TabA')) === 'find --context:TabA',
+          `${await tab('mv tabcard TabA')} | ${await tab('stats -c TabA')} | ${await tab('find --context:TabA')}`
         );
         check(
           'tab: a directory is not offered where a card is taken, and a card not where a directory is',
@@ -1543,8 +1554,8 @@ export class DebugService {
             (await tabOptions('rmdir ' + (tabHere ?? 'zzzz'))).length === 0 &&
             (await tabOptions(`cd ${tabCardId ?? 'zzzz'}`.slice(0, 5))).every((option) => option !== tabCardId) &&
             (await tab('mv TabB TabA')) === 'mv TabB TabA' &&
-            (await tabOptions('stats -')).includes('-calendar') &&
-            (await tab('stats -ca')) === 'stats -calendar',
+            (await tabOptions('stats -')).includes('--calendar') &&
+            (await tab('stats --ca')) === 'stats --calendar',
           `${await tabOptions('stats -')}`
         );
         await run('rmdir TabA');
@@ -2217,7 +2228,7 @@ export class DebugService {
 
         /**
          * meta fields of a card: max, coef, tip, tags (edit), the counters laps / fails /
-         * maxReached (ask), and find #tag
+         * maxReached (ask), and find --tags:x
          */
         await run('mkdir MetaDir Q A');
         const metaDir = await dirIn(root4, 'MetaDir');
@@ -2233,7 +2244,7 @@ export class DebugService {
         /** the other card is not due, so ask offers only the one under test */
         await this.core.reschedule(otherCard.id, { prev: Date.now(), next: Date.now() + 24 * 60 * 60_000 });
 
-        const setMeta = await run(`edit ${metaCard.id} max:2h coef:1.5 tip:\`mq is a test\` tags:#Food,#street`);
+        const setMeta = await run(`edit ${metaCard.id} max:2h coef:1.5 tip:\`mq is a test\` tags:Food,street`);
         const metaSpec = (await metaNow()).spec;
         check(
           'meta: edit sets max, coef, tip and tags (in the spec, not in the sides) and reports them',
@@ -2245,7 +2256,7 @@ export class DebugService {
             (await metaNow()).contents.join() === 'mq,ma' &&
             setMeta.out.includes('max: none -> 00:02:00') &&
             setMeta.out.includes('coef: default -> 1.5') &&
-            setMeta.out.includes('tags: none -> #food #street'),
+            setMeta.out.includes('tags: none -> food,street'),
           setMeta.out + setMeta.err + JSON.stringify(metaSpec)
         );
 
@@ -2332,32 +2343,41 @@ export class DebugService {
           JSON.stringify((await metaNow()).spec)
         );
 
-        await run(`edit ${metaCard.id} tags:+night`);
+        await run(`edit ${metaCard.id} tags:food,night,street`);
         const withNight = (await metaNow()).spec.tags?.join();
         await run(`edit ${metaCard.id} tags:-street`);
+        const withoutStreet = (await metaNow()).spec.tags?.join();
+        const plusTag = await run(`edit ${metaCard.id} tags:+x`);
+        const hashTag = await run(`edit ${metaCard.id} tags:#x`);
         check(
-          'meta: tags:+x adds, tags:-x takes out',
-          withNight === 'food,night,street' && (await metaNow()).spec.tags?.join() === 'food,night',
-          `${withNight} -> ${(await metaNow()).spec.tags?.join()}`
+          'meta: tags:a,b sets exactly these, tags:-x takes out; + and # are errors',
+          withNight === 'food,night,street' &&
+            withoutStreet === 'food,night' &&
+            plusTag.err.includes('no +') &&
+            hashTag.err.includes('no #') &&
+            (await metaNow()).spec.tags?.join() === 'food,night',
+          `${withNight} -> ${withoutStreet} ${plusTag.err} ${hashTag.err}`
         );
 
-        await run(`edit ${otherCard.id} tags:#food`);
-        const byFood = await run('find #food');
-        const byTwo = await run('find #food #night');
-        const byNone = await run('find #nothing');
+        await run(`edit ${otherCard.id} tags:food`);
+        const byFood = await run('find --tags:food');
+        const byTwo = await run('find --tags:food,night');
+        const byNone = await run('find --tags:nothing');
+        const byTagText = await run('find --tags:food zzzz');
         check(
-          'meta: find #tag finds by tags (all must be there), not by the text of the sides',
+          'meta: find --tags:a,b finds by tags (all must be there); a text with it must be in the sides too',
           byFood.out.includes(metaCard.id) &&
             byFood.out.includes(otherCard.id) &&
             byTwo.out.includes(metaCard.id) &&
             !byTwo.out.includes(otherCard.id) &&
-            byNone.out.includes('Nothing found'),
+            byNone.out.includes('Nothing found') &&
+            byTagText.out.includes('Nothing found'),
           byFood.out + '|' + byTwo.out + '|' + byNone.out
         );
 
         const specBeforeBad = JSON.stringify((await metaNow()).spec);
         const metaBad = await run(`edit ${metaCard.id} coef:0 max:soon`);
-        const metaTags = await run(`edit ${metaCard.id} tags:#a,+b`);
+        const metaTags = await run(`edit ${metaCard.id} tags:a,-b`);
         const metaTwice = await run(`edit ${metaCard.id} coef:1 coef:2`);
         check(
           'meta: a wrong value, a mixed tag list or a field given twice is refused and changes nothing',
@@ -2381,9 +2401,9 @@ export class DebugService {
           'ls full: the table of cards has rest, prio, max, coef, laps, fails, best, tags and tip; f is the same',
           /\bprio\s+max\s+coef\s+laps\s+fails\s+rew\s+best\s+tags\s+tip\s+aside$/.test(fullHead) &&
             /\b7\s+01:00:00\s+1\.5\s+\d+\s+1\s+0\s/.test(fullRow) &&
-            fullRow.includes('#food #night') &&
+            fullRow.includes('food,night') &&
             /a tip\s+-$/.test(fullRow) &&
-            /-\s+-\s+-\s+0\s+0\s+0\s+-\s+(#food|-)\s+-\s+-$/.test(otherRow) &&
+            /-\s+-\s+-\s+0\s+0\s+0\s+-\s+(food|-)\s+-\s+-$/.test(otherRow) &&
             lsShort === lsFull,
           lsFull
         );
@@ -2408,7 +2428,7 @@ export class DebugService {
         await run('cd ..');
         check(
           'meta: the help of edit and find tell about coef: and #tags',
-          (await run('help edit')).out.includes('coef:1.5') && (await run('help find')).out.includes('find #food')
+          (await run('help edit')).out.includes('coef:1.5') && (await run('help find')).out.includes('find --tags:food')
         );
 
         /**
@@ -2562,7 +2582,7 @@ export class DebugService {
         await run('rmdir RotDir');
 
         /**
-         * ask r: the auditor. Cards that are NOT due only; a right answer keeps prev and next, review + 1,
+         * ask -r: the auditor. Cards that are NOT due only; a right answer keeps prev and next, review + 1,
          * round + 1, no laps; a fail is a standard fail; the official ask clears review
          */
         await run('mkdir AudDir Q A');
@@ -2580,20 +2600,20 @@ export class DebugService {
         await db.card.update(audB.id as any, { prev: audNow - 3_600_000, next: audNow - 1000 });
         const audBefore = await audGet(audA);
 
-        const audBad = await run('ask r AudDir x y');
-        const audOnly = await shell.capture('ask r AudDir', ['/exit']);
+        const audBad = await run('ask -r AudDir x y');
+        const audOnly = await shell.capture('ask -r AudDir', ['/exit']);
         check(
-          'ask r: too many words are refused; only the card that is not due is shown, never the due one',
-          audBad.err.includes('Usage: ask r') && audOnly.out.includes('aq1') && !audOnly.out.includes('aq2'),
+          'ask -r: too many words are refused; only the card that is not due is shown, never the due one',
+          audBad.err.includes('Usage: ask') && audOnly.out.includes('aq1') && !audOnly.out.includes('aq2'),
           audBad.err + audOnly.out
         );
 
         /** the first pair is 1>2: the answer is side 2 */
-        await shell.capture('ask r AudDir', ['wrong answer', 'aa1']);
+        await shell.capture('ask -r AudDir', ['wrong answer', 'aa1']);
         const audRight = await audGet(audA);
         const audLog = (await db.review.where('card').equals(audA.id).toArray()).sort((a, b) => a.id! - b.id!);
         check(
-          'ask r: a right answer keeps prev and next, review + 1, round + 1, laps unchanged',
+          'ask -r: a right answer keeps prev and next, review + 1, round + 1, laps unchanged',
           audRight.prev === audBefore.prev &&
             audRight.next === audBefore.next &&
             audRight.spec.review === 1 &&
@@ -2603,7 +2623,7 @@ export class DebugService {
           JSON.stringify([audBefore, audRight])
         );
         check(
-          'ask r: a wrong answer is only a wrong line, a right one is a right line with rest = next - prev',
+          'ask -r: a wrong answer is only a wrong line, a right one is a right line with rest = next - prev',
           audLog.length === 2 &&
             audLog[0].kind === 'wrong' &&
             audLog[1].kind === 'right' &&
@@ -2612,23 +2632,23 @@ export class DebugService {
         );
 
         /** the second pair is 2>1: the answer is side 1 */
-        await shell.capture('ask r AudDir', ['aq1']);
+        await shell.capture('ask -r AudDir', ['aq1']);
         const audTwo = await audGet(audA);
         check(
-          'ask r: the side cycle goes on after a right answer (2>1), review counts 2',
+          'ask -r: the side cycle goes on after a right answer (2>1), review counts 2',
           audTwo.spec.review === 2 && audTwo.spec.round === 2 && audTwo.next === audBefore.next,
           JSON.stringify(audTwo.spec)
         );
 
-        await shell.capture('ask r AudDir', ['/postpone 1h']);
+        await shell.capture('ask -r AudDir', ['/postpone 1h']);
         const audPost = await audGet(audA);
         check(
-          'ask r: /postpone moves next only, review stays',
+          'ask -r: /postpone moves next only, review stays',
           audPost.spec.review === 2 && audPost.next === audBefore.next + 3_600_000 && audPost.prev === audBefore.prev,
           JSON.stringify(audPost)
         );
         check(
-          'ask r: review goes through export (the spec of the card)',
+          'ask -r: review goes through export (the spec of the card)',
           (await this.exchange.exportCsv()).text.includes('""review"":2')
         );
 
@@ -2651,19 +2671,19 @@ export class DebugService {
             next: audNow + left * audDay,
             spec: { ...maxCards[at].spec, ...(review ? { review } : {}) },
           });
-        const first = (await shell.capture('ask r max AudMax', ['/exit'])).out;
+        const first = (await shell.capture('ask -r --max AudMax', ['/exit'])).out;
         check(
-          'ask r max: the longest rest first, among equal ones the least audited (m2, not m1)',
+          'ask -r --max: the longest rest first, among equal ones the least audited (m2, not m1)',
           first.includes('m2') && !first.includes('m1') && !first.includes('m3'),
           first
         );
         /** m1 has review 2: m2 is audited twice (the pairs 1>2, then 2>1) and only then equals it, and m1 wins by id */
-        await shell.capture('ask r max AudMax', ['m2a']);
-        const secondM2 = (await shell.capture('ask r max AudMax', ['/exit'])).out;
-        await shell.capture('ask r max AudMax', ['m2']);
-        const second = (await shell.capture('ask r max AudMax', ['/exit'])).out;
+        await shell.capture('ask -r --max AudMax', ['m2a']);
+        const secondM2 = (await shell.capture('ask -r --max AudMax', ['/exit'])).out;
+        await shell.capture('ask -r --max AudMax', ['m2']);
+        const second = (await shell.capture('ask -r --max AudMax', ['/exit'])).out;
         check(
-          'ask r max: a card with fewer audits stays first until the counts are equal, then the next one by id',
+          'ask -r --max: a card with fewer audits stays first until the counts are equal, then the next one by id',
           secondM2.includes('m2a') &&
             (await audGet(maxCards[1])).spec.review === 2 &&
             /** equal counts (2 and 2): the smaller id goes first, and ids are random */
@@ -2672,16 +2692,16 @@ export class DebugService {
             !second.includes('m3'),
           secondM2 + second
         );
-        const maxThree = (await shell.capture('ask r max 3 AudMax', ['/exit'])).out;
-        check('ask r max N: the first of N is shown, /exit leaves', maxThree.includes('m') && !maxThree.includes('Usage'), maxThree);
+        const maxThree = (await shell.capture('ask -r --max:3 AudMax', ['/exit'])).out;
+        check('ask -r --max:N: the first of N is shown, /exit leaves', maxThree.includes('m') && !maxThree.includes('Usage'), maxThree);
         await run('rmdir AudMax');
 
-        /** a fail in ask r is a standard fail */
+        /** a fail in ask -r is a standard fail */
         await db.card.update(audA.id as any, { next: audBefore.next, prev: audBefore.prev });
-        await shell.capture('ask r AudDir', ['/nullify']);
+        await shell.capture('ask -r AudDir', ['/nullify']);
         const audFail = await audGet(audA);
         check(
-          'ask r: /nullify is a standard fail: due at once, fails + 1, review back to 0 (not kept)',
+          'ask -r: /nullify is a standard fail: due at once, fails + 1, review back to 0 (not kept)',
           audFail.next <= Date.now() &&
             audFail.spec.fails === 1 &&
             !('review' in audFail.spec) &&
@@ -2693,20 +2713,36 @@ export class DebugService {
           prev: audNow - 10 * audDay,
           next: audNow + 290 * audDay,
         });
-        await shell.capture('ask r AudDir', ['/nullify']);
+        await shell.capture('ask -r AudDir', ['/nullify']);
         const audLeech = await audGet(audA);
         check(
-          'ask r: the eighth fail is a leech: tagged, put aside, review 0',
+          'ask -r: the eighth fail is a leech: tagged, put aside, review 0',
           audLeech.spec.fails === 8 &&
             audLeech.spec.suspended === true &&
             audLeech.spec.tags?.includes('leech') === true &&
             !('review' in audLeech.spec),
           JSON.stringify(audLeech.spec)
         );
-        await db.card.update(audA.id as any, { prev: audNow - 10 * audDay, next: audNow + 290 * audDay });
-        const audAside = await shell.capture('ask r AudDir', ['/exit']);
+        const oldR = await run('ask r AudDir');
+        const oldRandom = await run('ask random AudDir');
+        const longFlag = await shell.capture('ask --random AudDir', ['/exit']);
+        const reviewFlag = await shell.capture('ask --review --max:2 AudDir', ['/exit']);
+        const maxAlone = await run('ask --max:3 AudDir');
+        const maxEquals = await run('ask -r --max=3 AudDir');
         check(
-          'ask r: a card put aside is not audited; nothing to audit is not an error',
+          'ask: the old ask r and ask random are errors that say ask -r; -r, --random and --review are one auditor; --max:3 and --count:2 take their number after a colon',
+          oldR.err.includes('ask -r') &&
+            oldRandom.err.includes('ask -r') &&
+            longFlag.err === '' &&
+            reviewFlag.err === '' &&
+            maxAlone.err.includes('belong to the auditor') &&
+            maxEquals.err.includes('--max:3'),
+          oldR.err + oldRandom.err + longFlag.err + reviewFlag.err + maxAlone.err + maxEquals.err
+        );
+        await db.card.update(audA.id as any, { prev: audNow - 10 * audDay, next: audNow + 290 * audDay });
+        const audAside = await shell.capture('ask -r AudDir', ['/exit']);
+        check(
+          'ask -r: a card put aside is not audited; nothing to audit is not an error',
           audAside.out.includes('Nothing to audit now') && audAside.err === '',
           audAside.out + audAside.err
         );
@@ -2742,10 +2778,10 @@ export class DebugService {
         const audLs = (await run('ls c full')).out;
         await run('cd ..');
         check(
-          'ask r: help names ask r [max] [N] [path], review; ask random works; ls full has the rew column',
-          audHelp.includes('ask r [max] [N] [path]') &&
+          'ask -r: help names ask -r [--max[:N]] [--count:N] [path], review; ask --random works; ls full has the rew column',
+          audHelp.includes('ask -r [--max[:N]] [--count:N] [path]') &&
             audHelp.includes('review') &&
-            (await shell.capture('ask random AudDir', ['/exit'])).err === '' &&
+            (await shell.capture('ask --random AudDir', ['/exit'])).err === '' &&
             /\brew\b/.test(audLs),
           audLs
         );
@@ -2784,7 +2820,7 @@ export class DebugService {
 
         const asideAsk = await logAsk([]);
         const asideQueue = await run('queue LogDir');
-        const asideFind = await run('find #leech');
+        const asideFind = await run('find --tags:leech');
         /** stats -c: the calendar of the review log as vertical bars: a month by days, a year by months, a day by hours */
         const calNow = new Date();
         const calPad = (n: number) => String(n).padStart(2, '0');
@@ -2798,15 +2834,15 @@ export class DebugService {
         const totalOf = (name: string) =>
           `${name}: ${tAll} (${tRight} right, ${tWrong} wrong, ${tFail} fail, ${tAcc} accuracy), ${tPost} postponed`;
         const calDefault = (await run('stats -c LogDir')).out;
-        const calMonthOut = (await run(`stats -c -d=${calMonth} LogDir`)).out;
+        const calMonthOut = (await run(`stats -c -d:${calMonth} LogDir`)).out;
         const calYearOut = (await run('stats -c -y LogDir')).out;
-        const calYearD = (await run(`stats -calendar -y -d=${calYear} LogDir`)).out;
+        const calYearD = (await run(`stats --calendar -y -d:${calYear} LogDir`)).out;
         const calTodayOut = (await run('stats -c -t LogDir')).out;
-        const calDay = (await run(`stats -calendar -d=${calToday} LogDir`)).out;
+        const calDay = (await run(`stats --calendar -d:${calToday} LogDir`)).out;
         const plotRows = (text: string) => text.split('\n').filter((line) => / \|( |$)/.test(line));
         const hasBars = (text: string) => text.includes('█');
         check(
-          'stats -c: this month as vertical bars by day (1..N), the caption says what is repeated, the same as -d=MM.YYYY',
+          'stats -c: this month as vertical bars by day (1..N), the caption says what is repeated, the same as -d:MM.YYYY',
           calDefault === calMonthOut &&
             calDefault.includes('Repeats - ') &&
             calDefault.includes('repeated = right + wrong + fail') &&
@@ -2820,7 +2856,7 @@ export class DebugService {
           calDefault
         );
         check(
-          'stats -c -y: the year as vertical bars by month (Jan..Dec) with the total of the year; -d=YYYY is the same',
+          'stats -c -y: the year as vertical bars by month (Jan..Dec) with the total of the year; -d:YYYY is the same',
           calYearOut === calYearD &&
             hasBars(calYearOut) &&
             /^\s+Jan\s+Feb\s+Mar\s+Apr\s+May\s+Jun\s+Jul\s+Aug\s+Sep\s+Oct\s+Nov\s+Dec$/m.test(calYearOut) &&
@@ -2828,7 +2864,7 @@ export class DebugService {
           calYearOut
         );
         check(
-          'stats -c -t and -d=DD.MM.YYYY: today as 24 vertical bars by hour, labelled 00 03 ... 21 23, with the total of the day',
+          'stats -c -t and -d:DD.MM.YYYY: today as 24 vertical bars by hour, labelled 00 03 ... 21 23, with the total of the day',
           calTodayOut === calDay &&
             hasBars(calDay) &&
             /^\s+00\s+03\s+06\s+09\s+12\s+15\s+18\s+21\s+23$/m.test(calDay) &&
@@ -2837,17 +2873,17 @@ export class DebugService {
           calDay
         );
         const calBad = [
-          (await run('stats -c -d=13.2026')).err,
-          (await run('stats -c -d=31.04.2026')).err,
-          (await run('stats -d=07.2026')).err,
-          (await run('stats -c -d=xx')).err,
+          (await run('stats -c -d:13.2026')).err,
+          (await run('stats -c -d:31.04.2026')).err,
+          (await run('stats -d:07.2026')).err,
+          (await run('stats -c -d:xx')).err,
           (await run('stats -z')).err,
-          (await run('stats -c -t -d=22.03.2026')).err,
+          (await run('stats -c -t -d:22.03.2026')).err,
           (await run('stats -t')).err,
           (await run('stats -y')).err,
-          (await run('stats -c -y -d=07.2026')).err,
+          (await run('stats -c -y -d:07.2026')).err,
           (await run('stats -c -t -y')).err,
-          (await run('stats -c -d=1969')).err,
+          (await run('stats -c -d:1969')).err,
         ];
         check(
           'stats -c: a bad date, -d/-t/-y without -c, -t with -d or -y, -y with a month are errors that say why',
@@ -2869,7 +2905,7 @@ export class DebugService {
           logStats.includes('More: stats -c') &&
             logStats.includes('stats -c -y') &&
             logStats.includes('stats -c -t') &&
-            logStats.includes('stats -c -d=DD.MM.YYYY') &&
+            logStats.includes('stats -c --date:DD.MM.YYYY') &&
             /^period\s+right\s+wrong/m.test(logStats),
           logStats
         );
@@ -2909,7 +2945,7 @@ export class DebugService {
         );
         const asideStats = (await run('stats LogDir')).out;
         check(
-          'leech: a card put aside is not asked and not in the queue; find #leech finds it; stats counts it',
+          'leech: a card put aside is not asked and not in the queue; find --tags:leech finds it; stats counts it',
           asideAsk.out.includes('Nothing to repeat') &&
             asideQueue.out.includes('due: 0') &&
             asideQueue.out.includes('put aside') &&

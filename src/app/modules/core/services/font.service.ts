@@ -10,7 +10,7 @@ export const FONTS = ['default', 'JetBrainsMono'] as const;
 export type Font = (typeof FONTS)[number];
 
 /**
- * Fonts of the emoji, set apart from the text font: `font --emoji=<name>`.
+ * Fonts of the emoji, set apart from the text font: `font --emoji:<name>`.
  * `NotoColorEmoji` is the bundled file (the same emoji on every system, the default);
  * `system` leaves the emoji to the fonts of the system
  */
