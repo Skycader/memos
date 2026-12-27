@@ -175,9 +175,23 @@ aB3x  Un chat   A cat        due
 
 - Cards: `id`, a column per side named after the sides of the directory (a question only side starts with `?`), `next`
   (`due`, or `in dd:hh:mm`). `prio` appears when a card on the page has a priority.
-- **`ls full`** (or `ls f`, `-f`) adds what a card carries besides its sides: `rest` (the planned wait), `prio`, `max`,
-  `coef`, `laps`, `fails`, `rew` (early repeats of `ask -r`), `best` (the longest rest it ever had), `tags`, `tip`; `-` is a field that is not set.
-  It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter, `full`, `--all`, `--sort:`, `--tags:` and the size.
+- **`ls full`** (or `ls f`, `-f`) adds what a card carries besides its sides:
+
+  | Column | Meaning |
+  |---|---|
+  | `rest` | Planned rest `next - prev` (time between the last and next review). |
+  | `prio` | Priority (z-index-like): bigger = earlier in the queue; `-` = not set. |
+  | `max` | Rest cap (`maxInterval`); after a right answer the rest will not grow past it; `-` = not set. |
+  | `coef` | Own rest growth multiplier instead of the default `2`; `-` = not set. |
+  | `laps` | Number of right answers. |
+  | `fails` | Number of fails (wrong answer / `/nullify` / `/forgot`); on the 8th fail the card becomes a leech and is suspended (`aside=yes`). |
+  | `rew` | Number of early auditor checks via `ask -r` (the card's `spec.review` counter). |
+  | `best` | Longest rest the card ever reached (`maxReached`); never decreases. |
+  | `tags` | Card tags. |
+  | `tip` | Hint shown by `/tip` in `ask`. |
+  | `aside` | Whether the card is set aside (`yes` = suspended, excluded from queue/`ask`/`status`); `-` = no. |
+
+  `-` means "not set". It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter, `full`, `--all`, `--sort:`, `--tags:` and the size.
 - **The directories are always all of them**, with no limit. **The cards are cut**: a page is 10 cards by default; `ls --page:2`
   is cards 11 to 20, `ls --page:2:100` skips 100 and shows 100 (`--page:page:size`). A page that does not exist is an error.
   **The syntax of options:** an option with a value has it after a colon, split at the **first** `:` (so `--page:3:5` is page 3,
