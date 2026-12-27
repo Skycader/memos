@@ -71,7 +71,7 @@ export const touch: TerminalCommand = {
     const { sides, questionOnly } = parseSides(args);
     const id = await ctx.core.touch(sides, owner, questionOnly);
     ctx.chips([
-      { text: '🗃 card added', kind: 'ok' },
+      { text: '🗃 Card added', kind: 'ok' },
       { text: `🏷 ${id}`, kind: 'ok' },
     ]);
   },

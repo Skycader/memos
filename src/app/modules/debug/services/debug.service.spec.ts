@@ -125,7 +125,7 @@ describe('DebugService', () => {
       'cd NAME: from anywhere to the only directory with that title (or id); two with the same title are an error that lists both; a name in the current directory wins; an absolute path and the names after the first are not searched for',
       'rm <card id>: removes the card from any directory, also one far from where you stand',
       'terminal: mkdir says directory added and the id of the new directory (chips)',
-      'terminal: touch says card added and the id of the new card (chips)',
+      'terminal: touch says Card added and the id of the new card (chips)',
       'mkdir: help names the icon and the rules of a title',
       'ls: the icon of a directory is a column of its own',
       'tab: cd, rmdir, rm -rf, mv (second word), ask, stats and null complete a directory',

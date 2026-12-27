@@ -453,8 +453,8 @@ export class DebugService {
         const touched = await run('touch top side');
         const touchedId = (await this.core.cardsUnder(root4)).find(({ card }) => card.contents[0] === 'top')?.card.id ?? '';
         check(
-          'terminal: touch says card added and the id of the new card (chips)',
-          touchedId !== '' && touched.out === `🗃 card added 🏷 ${touchedId}` && touched.err === '',
+          'terminal: touch says Card added and the id of the new card (chips)',
+          touchedId !== '' && touched.out === `🗃 Card added 🏷 ${touchedId}` && touched.err === '',
           JSON.stringify(touched)
         );
         const lsAll = (await run('ls')).out;
