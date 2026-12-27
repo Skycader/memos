@@ -204,9 +204,9 @@ describe('listing', () => {
     it('full adds the rest, the meta fields and the counters; what is not set is a dash', () => {
       const plain = cardTable([card()], ['A', 'B'], NOW, true);
       expect(plain[2].split(/\s+/)).toEqual([
-        'id', 'A', 'B', 'next', 'rest', 'prio', 'max', 'coef', 'laps', 'fails', 'rew', 'best', 'tags', 'tip', 'aside',
+        'id', 'A', 'B', 'next', 'rest', 'prio', 'max', 'coef', 'laps', 'fails', 'rev', 'best', 'tags', 'tip', 'aside',
       ]);
-      /** id, two sides (2 words each), next (2 words), then: rest prio max coef laps fails rew best tags tip aside */
+      /** id, two sides (2 words each), next (2 words), then: rest prio max coef laps fails rev best tags tip aside */
       expect(plain[4].split(/\s+/)).toEqual([
         'aB3x', 'Un', 'chat', 'A', 'cat', 'in', '00:01:00', '00:02:00', '-', '-', '-', '0', '0', '0', '-', '-', '-', '-',
       ]);

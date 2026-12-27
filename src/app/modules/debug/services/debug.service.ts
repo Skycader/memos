@@ -2399,7 +2399,7 @@ export class DebugService {
         const otherRow = fullRows.find((line) => line.startsWith(otherCard.id)) ?? '';
         check(
           'ls full: the table of cards has rest, prio, max, coef, laps, fails, best, tags and tip; f is the same',
-          /\bprio\s+max\s+coef\s+laps\s+fails\s+rew\s+best\s+tags\s+tip\s+aside$/.test(fullHead) &&
+          /\bprio\s+max\s+coef\s+laps\s+fails\s+rev\s+best\s+tags\s+tip\s+aside$/.test(fullHead) &&
             /\b7\s+01:00:00\s+1\.5\s+\d+\s+1\s+0\s/.test(fullRow) &&
             fullRow.includes('food,night') &&
             /a tip\s+-$/.test(fullRow) &&
@@ -2778,7 +2778,7 @@ export class DebugService {
         const audLs = (await run('ls c full')).out;
         await run('cd ..');
         check(
-          'ask -r: help names ask -r [--max[:N]] [--count:N] [path], review; ask --random works; ls full has the rew column',
+          'ask -r: help names ask -r [--max[:N]] [--count:N] [path], review; ask --random works; ls full has the rev column',
           audHelp.includes('ask -r [--max[:N]] [--count:N] [path]') &&
             audHelp.includes('review') &&
             (await shell.capture('ask --random AudDir', ['/exit'])).err === '' &&

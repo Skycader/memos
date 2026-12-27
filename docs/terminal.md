@@ -185,7 +185,7 @@ aB3x  Un chat   A cat        due
   | `coef` | Own rest growth multiplier instead of the default `2`; `-` = not set. |
   | `laps` | Number of right answers. |
   | `fails` | Number of fails (wrong answer / `/nullify` / `/forgot`); on the 8th fail the card becomes a leech and is suspended (`aside=yes`). |
-  | `rew` | Number of early auditor checks via `ask -r` (the card's `spec.review` counter). |
+  | `rev` | Number of early auditor checks via `ask -r` (the card's `spec.review` counter). |
   | `best` | Longest rest the card ever reached (`maxReached`); never decreases. |
   | `tags` | Card tags. |
   | `tip` | Hint shown by `/tip` in `ask`. |
@@ -323,7 +323,7 @@ out of the right part of the queue. It takes only the cards under the path (the 
   next pair of sides, `laps` and `maxReached` stay. The review log gets a `right` line with `rest = next - prev`.
 - **A wrong answer** is only a `wrong` line: the same card and the same pair are shown again, `review` stays.
 - **`/nullify`** is a standard fail: the card is due at once, `fails + 1`, a leech after 8, `review` back to 0.
-- `review` (shown as `rew` in `ls full` and `find -f`) is a plain integer, not kept at 0. It goes back to 0 on a fail
+- `review` (shown as `rev` in `ls full` and `find -f`) is a plain integer, not kept at 0. It goes back to 0 on a fail
   (`/nullify` in `ask` or `ask -r`), on `null <card>` / `null <dir>`, and on a right answer in the official `ask` (`right`
   and `/same`). A wrong answer and `/postpone` leave it. It goes through `export` and `import` inside `spec`.
 

@@ -8,7 +8,7 @@ Format and design: `proposal.md`, `design.md`, `specs/random-audit/spec.md`.
 - [x] 1.1 `core/models/spec.model.ts`: add `review?: number` (early successful repeats before `next`, plain integer, default 0, survives `null` and export/import)
 - [x] 1.2 `repeat/meta.ts`: extend `Result` with `'audit'`; `tally` — `'audit'` increments `review` and `round` only (no `laps`/`fails`/`maxReached`); `'right'` and `'fail'` reset `review` to 0 (delete the field when 0)
 - [x] 1.3 `core/services/core.service.ts`: `record(id, 'audit', { prev, next }, how)` writes spec, unchanged schedule and one `right` review line in the same transaction; `rest = next - prev`
-- [x] 1.4 `terminal/commands/navigation.ts` (`ls full`) and `inspect.ts` (`find -f`): show the `rew` column next to `laps`/`fails`/`best`; update `help ls` and `docs/terminal.md`
+- [x] 1.4 `terminal/commands/navigation.ts` (`ls full`) and `inspect.ts` (`find -f`): show the `rev` column next to `laps`/`fails`/`best`; update `help ls` and `docs/terminal.md`
 
 ## 2. `ask random` / `ask r` command
 

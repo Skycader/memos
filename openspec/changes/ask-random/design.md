@@ -17,7 +17,7 @@ review?: number;
 
 No `lastAudit` timestamp and no cooldown: the counter answers both "was this audited?" and "how many
 times?". It lives in `spec` so export/import and `null` keep it; only the three events below change
-it. `ls full` adds a `rew` column next to `laps`/`fails`/`best`.
+it. `ls full` adds a `rev` column next to `laps`/`fails`/`best`.
 
 | Event | `review` | Schedule |
 |---|---|---|

@@ -55,7 +55,7 @@ export function nextCell(card: Card, now: number): string {
  * Cards: id, one column per side (named after the sides of the directory), when the card comes
  * back, and the priority when any card has one.
  * With `full` also: the rest (`next - prev`), the priority, the longest rest allowed (max),
- * the own growth (coef), the counters (laps, fails, rew = early repeats of `ask -r`, best = the longest rest it ever had),
+ * the own growth (coef), the counters (laps, fails, rev = early repeats of `ask -r`, best = the longest rest it ever had),
  * the tags and the tip
  * @param fields the names of the sides of the directory
  * @param columns the width of the screen in characters: the sides share what the other columns leave, so on a wide screen a
@@ -71,7 +71,7 @@ export function cardTable(cards: Card[], fields: string[], now: number, full = f
     ...names,
     'next',
     ...(full
-      ? ['rest', 'prio', 'max', 'coef', 'laps', 'fails', 'rew', 'best', 'tags', 'tip', 'aside']
+      ? ['rest', 'prio', 'max', 'coef', 'laps', 'fails', 'rev', 'best', 'tags', 'tip', 'aside']
       : withPriority
         ? ['prio']
         : []),
@@ -102,7 +102,7 @@ export function cardTable(cards: Card[], fields: string[], now: number, full = f
 
   /** numbers read better on the right */
   const align = head.map((title) =>
-    ['laps', 'fails', 'rew', 'prio', 'coef'].includes(title) ? ('r' as const) : ('l' as const)
+    ['laps', 'fails', 'rev', 'prio', 'coef'].includes(title) ? ('r' as const) : ('l' as const)
   );
   /** the columns 1..sides are the sides of the card */
   const isSide = (at: number) => at >= 1 && at <= sides;

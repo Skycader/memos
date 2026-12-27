@@ -65,7 +65,7 @@ export const find: TerminalCommand = {
     'find --tags:food  # cards with the tag food (set by edit <id> tags:food)',
     'find --tags:food,street  # cards that have both tags',
     'find --tags:food chat  # cards with the tag food whose sides hold chat',
-    'find -f --tags:food  # the full table: priority, max, coef, laps, fails, rew, best, tags, tip (see help ls)',
+    'find -f --tags:food  # the full table: priority, max, coef, laps, fails, rev, best, tags, tip (see help ls)',
   ],
   notes: [
     'Cards only; the case of letters does not matter, a part of a side is enough',
