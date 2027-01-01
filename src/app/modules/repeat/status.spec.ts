@@ -3,9 +3,10 @@ import { HOUR, MINUTE } from './schedule';
 import {
   bar,
   BAR_WIDTH,
-  CHILD_INTERVAL_MS,
+  ADULT_INTERVAL_MS,
   endOfDay,
   integrityOf,
+  isAdult,
   nextText,
   renderStatus,
   share,
@@ -184,28 +185,32 @@ describe('status', () => {
     });
   });
 
-  describe('children and the weakest card', () => {
-    const named = (id: string, rest: number, fails = 0, born?: number): StatusCard => ({
+  describe('adults and the weakest adult', () => {
+    const named = (id: string, rest: number, fails = 0, born?: number, icon?: string): StatusCard => ({
       id,
       prev: now - rest,
       next: now,
+      ...(icon ? { icon } : {}),
       spec: { fails, ...(born === undefined ? {} : { born }) },
     });
 
-    it('the threshold is 10 h, named; exactly 10 h is not a child', () => {
-      expect(CHILD_INTERVAL_MS).toBe(10 * HOUR);
+    it('the threshold is 24 h, named; exactly 24 h is not an adult, nor is rest 0', () => {
+      expect(ADULT_INTERVAL_MS).toBe(24 * HOUR);
       const found = statusOf(
-        [named('a', 10 * HOUR - 1), named('b', 10 * HOUR), named('c', 11 * HOUR), named('d', 0)],
+        [named('a', 24 * HOUR - 1), named('b', 24 * HOUR), named('c', 24 * HOUR + 1), named('d', 0), named('e', 90 * HOUR)],
         [],
         now
       );
-      expect(found.children).toBe(2);
+      expect(found.adults).toBe(2);
+      expect(isAdult(named('x', 24 * HOUR))).toBeFalse();
+      expect(isAdult(named('x', 24 * HOUR + 1))).toBeTrue();
     });
 
-    it('a card with an old spec.suspended counts like any card: a child, and the weakest', () => {
-      const old = { ...named('a', 0, 9, 1), spec: { fails: 9, born: 1, suspended: true } as StatusCard['spec'] };
+    it('a card with an old spec.suspended counts like any card', () => {
+      const old = { ...named('a', 30 * HOUR, 9, 1), spec: { fails: 9, born: 1, suspended: true } as StatusCard['spec'] };
       const found = statusOf([old, named('b', 5 * HOUR)], [], now);
-      expect(found.children).toBe(2);
+      expect(found.total).toBe(2);
+      expect(found.adults).toBe(1);
       expect(found.weakest?.id).toBe('a');
     });
 
@@ -219,36 +224,61 @@ describe('status', () => {
       expect(weakestOf([named('x', 0), named('y', HOUR)])).toEqual({ id: 'x', interval: 0, fails: 0 });
     });
 
-    it('prints the count, the share of the scope and the weakest with its rest and fails', () => {
-      const list = [named('k8Qm', 2 * MINUTE, 3), ...Array.from({ length: 8 }, (_, at) => named('z' + at, 20 * HOUR))];
+    it('statusOf names the weakest ADULT: a shorter child is never named', () => {
+      const found = statusOf([named('kid', 2 * HOUR, 5), named('grown', 25 * HOUR, 1), named('old', 90 * HOUR)], [], now);
+      expect(found.weakest).toEqual({ id: 'grown', interval: 25 * HOUR, fails: 1 });
+    });
+
+    it('prints the count, the share of the scope and the weakest adult with its rest and fails', () => {
+      const list = [named('k8Qm', 25 * HOUR, 3), ...Array.from({ length: 8 }, (_, at) => named('z' + at, 20 * HOUR))];
       const lines = renderStatus('/', statusOf(list, [], now), now);
-      expect(lines).toContain('  ⬟ Children   1 / 9 cards (rest < 10h)');
-      expect(lines).toContain('               ▰▱▱▱▱▱▱▱▱▱ 11%  weakest: k8Qm 00:00:02 (3 fails)');
+      expect(lines).toContain('  ⬟ Adults     1 / 9 cards (rest > 24h)');
+      expect(lines).toContain('               ▰▱▱▱▱▱▱▱▱▱ 11%  weakest: k8Qm 01:01:00 (3 fails)');
+    });
+
+    it('10 adults of 100 cards: a bar at 10%', () => {
+      const list = [
+        ...Array.from({ length: 10 }, (_, at) => named('a' + at, 48 * HOUR)),
+        ...Array.from({ length: 90 }, (_, at) => named('c' + at, 24 * HOUR)),
+      ];
+      const lines = renderStatus('/', statusOf(list, [], now), now);
+      expect(lines).toContain('  ⬟ Adults     10 / 100 cards (rest > 24h)');
+      expect(lines.join('\n')).toContain('▰▱▱▱▱▱▱▱▱▱ 10%');
+    });
+
+    it('the icon of the directory goes before the id; without an icon only the id', () => {
+      const withIcon = renderStatus('/', statusOf([named('k8Qm', 30 * HOUR, 2, undefined, '🇫🇷')], [], now), now).join('\n');
+      expect(withIcon).toContain('weakest: 🇫🇷 k8Qm 01:06:00 (2 fails)');
+      const without = renderStatus('/', statusOf([named('k8Qm', 30 * HOUR, 2)], [], now), now).join('\n');
+      expect(without).toContain('weakest: k8Qm 01:06:00 (2 fails)');
     });
 
     it('one fail is singular', () => {
-      const text = renderStatus('/', statusOf([named('q', HOUR, 1)], [], now), now).join('\n');
-      expect(text).toContain('weakest: q 00:01:00 (1 fail)');
+      const text = renderStatus('/', statusOf([named('q', 25 * HOUR, 1)], [], now), now).join('\n');
+      expect(text).toContain('(1 fail)');
     });
 
-    it('no children: an empty bar, the weakest is still named', () => {
-      const lines = renderStatus('/', statusOf([named('w', 30 * HOUR)], [], now), now);
-      expect(lines).toContain('  ⬟ Children   0 / 1 card (rest < 10h)');
-      expect(lines.join('\n')).toContain('▱▱▱▱▱▱▱▱▱▱ 0%  weakest: w 01:06:00 (0 fails)');
+    it('no adults: an empty bar and no weakest, even with cards', () => {
+      const lines = renderStatus('/', statusOf([named('w', 2 * HOUR), named('v', 24 * HOUR)], [], now), now);
+      expect(lines).toContain('  ⬟ Adults     0 / 2 cards (rest > 24h)');
+      const text = lines.join('\n');
+      expect(text).toContain('▱▱▱▱▱▱▱▱▱▱ 0%');
+      expect(text).not.toContain('weakest');
     });
 
-    it('no cards: 0 / 0, no weakest, no NaN', () => {
+    it('no cards: 0 / 0, no weakest, no NaN, no Children word', () => {
       const found = statusOf([], [], now);
-      expect(found.children).toBe(0);
+      expect(found.adults).toBe(0);
       expect(found.weakest).toBeUndefined();
       const text = renderStatus('/', found, now).join('\n');
       expect(text).not.toContain('weakest');
       expect(text).not.toContain('NaN');
-      expect(renderStatus('/', statusOf([], [], now), now).join('\n')).toContain('⬟ Children   0 / 0 cards (rest < 10h)');
+      expect(text).not.toContain('Children');
+      expect(text).toContain('⬟ Adults     0 / 0 cards (rest > 24h)');
     });
 
-    it('new cards (no rest) are children', () => {
-      expect(statusOf(cards(3, 0, -MINUTE), [], now).children).toBe(3);
+    it('new cards (no rest) are not adults', () => {
+      expect(statusOf(cards(3, 0, -MINUTE), [], now).adults).toBe(0);
     });
   });
 
@@ -289,7 +319,8 @@ describe('status', () => {
       expect(lines).toContain('  ⏰︎ Next       due now');
       expect(lines).toContain('  ☰ Today      ❐ 9 reviewed (8 right, 1 fail, 0 postponed)');
       expect(lines).toContain('  ⌛︎ Due        2 / 20 cards');
-      expect(lines).toContain('               ▰▱▱▱▱▱▱▱▱▱ 10%');
+      /** the bar is the resting share: 18 of 20 */
+      expect(lines).toContain('               ▰▰▰▰▰▰▰▰▰▱ 90%');
       expect(lines).toContain('  ⬢ Integrity  90%  (safe 03:18:00 / total 04:04:00)');
       expect(lines).toContain('               ▰▰▰▰▰▰▰▰▰▱  at risk 00:10:00');
     });
@@ -299,7 +330,24 @@ describe('status', () => {
       const lines = renderStatus('/', statusOf([card(HOUR, HOUR)], [], now), now);
       expect(lines).toContain('  ⌛︎ Due        0 / 1 card');
       expect(lines).toContain('  ⏰︎ Next       in 00:01:00');
-      expect(lines).toContain('               ▱▱▱▱▱▱▱▱▱▱ 0%');
+      /** nothing is due: all of the scope rests */
+      expect(lines).toContain('               ▰▰▰▰▰▰▰▰▰▰ 100%');
+    });
+
+    it('Due keeps its text due / total; the bar is the resting share: 6 of 328 due is 98%, all due is empty', () => {
+      const lines = renderStatus('/', statusOf([...cards(6, HOUR, -MINUTE), ...cards(322, HOUR, HOUR)], [], now), now);
+      expect(lines).toContain('  ⌛︎ Due        6 / 328 cards');
+      expect(lines).toContain('               ▰▰▰▰▰▰▰▰▰▱ 98%');
+      expect(lines.join('\n')).not.toContain('Resting');
+      const all = renderStatus('/', statusOf(cards(4, HOUR, -MINUTE), [], now), now);
+      expect(all).toContain('  ⌛︎ Due        4 / 4 cards');
+      expect(all).toContain('               ▱▱▱▱▱▱▱▱▱▱ 0%');
+    });
+
+    it('no cards: the Due bar is empty at 0%, no NaN', () => {
+      const lines = renderStatus('/', statusOf([], [], now), now);
+      expect(lines).toContain('  ⌛︎ Due        0 / 0 cards');
+      expect(lines.join('\n')).not.toContain('NaN');
     });
   });
 });

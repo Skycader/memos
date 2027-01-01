@@ -22,17 +22,23 @@ const FULL = '▰';
 const EMPTY = '▱';
 
 /**
- * A child is an active card whose rest (`next - prev`) is shorter than this: a card that is still young, so the base is not
- * stable yet. A new card has no rest at all (0), so it is a child. Exactly this long is not a child
+ * An adult is a card whose rest (`next - prev`) is MORE than this (a day, symbolic): the base of such a card is stable.
+ * A new or reset card has no rest (0), so it is not an adult; exactly this long is not an adult either. Every card that
+ * is not an adult (rest <= this) is a weak one
  */
-export const CHILD_INTERVAL_MS = 10 * HOUR;
+export const ADULT_INTERVAL_MS = 24 * HOUR;
 
-/** what the dashboard needs of a card */
-export type StatusCard = Schedule & { id?: string; spec?: { fails?: number; born?: number } };
+/** true when the card is an adult: rest strictly above ADULT_INTERVAL_MS */
+export const isAdult = (card: Schedule): boolean => intervalOf(card) > ADULT_INTERVAL_MS;
 
-/** the weakest card: the shortest rest */
+/** what the dashboard needs of a card; `icon` is the icon of its directory (the command fills it) */
+export type StatusCard = Schedule & { id?: string; icon?: string; spec?: { fails?: number; born?: number } };
+
+/** the weakest adult: the shortest rest */
 export interface Weakest {
   id: string;
+  /** the icon of the directory of the card, when it has one */
+  icon?: string;
   /** its rest, ms */
   interval: number;
   fails: number;
@@ -56,9 +62,9 @@ export interface Status {
   atRiskPower: number;
   /** cards that are not due yet but become due before the local day ends: now < next <= 23:59:59.999 */
   laterToday: number;
-  /** the cards with a rest shorter than CHILD_INTERVAL_MS */
-  children: number;
-  /** the card with the shortest rest; undefined when there are no cards */
+  /** the adults: cards with a rest longer than ADULT_INTERVAL_MS */
+  adults: number;
+  /** the adult with the shortest rest; undefined when there are no adults */
   weakest?: Weakest;
 }
 
@@ -82,7 +88,14 @@ export function weakestOf(cards: StatusCard[]): Weakest | undefined {
     born(a) - born(b) ||
     (a.id ?? '').localeCompare(b.id ?? '');
   const first = [...cards].sort(order)[0];
-  return first && { id: first.id ?? '-', interval: intervalOf(first), fails: first.spec?.fails ?? 0 };
+  return (
+    first && {
+      id: first.id ?? '-',
+      ...(first.icon ? { icon: first.icon } : {}),
+      interval: intervalOf(first),
+      fails: first.spec?.fails ?? 0,
+    }
+  );
 }
 
 /**
@@ -105,8 +118,8 @@ export function statusOf(cards: StatusCard[], reviews: Review[], now: number): S
     totalPower: cards.reduce((sum, card) => sum + intervalOf(card), 0),
     atRiskPower: due.reduce((sum, card) => sum + intervalOf(card), 0),
     laterToday: cards.filter((card) => card.next > now && card.next <= endOfDay(now)).length,
-    children: cards.filter((card) => intervalOf(card) < CHILD_INTERVAL_MS).length,
-    weakest: weakestOf(cards),
+    adults: cards.filter(isAdult).length,
+    weakest: weakestOf(cards.filter(isAdult)),
   };
 }
 
@@ -162,14 +175,16 @@ export function nextText(status: Status, now: number): string {
  * @param path what the scope is called in the title
  */
 export function renderStatus(path: string, status: Status, now: number): string[] {
-  const dueShare = share(status.due, status.total);
+  /** the bar of Due is the Resting share (the cards that are not due): fuller is healthier */
+  const resting = status.total - status.due;
+  const restingShare = share(resting, status.total);
   const integrity = integrityOf(status);
   const safe = status.totalPower - status.atRiskPower;
   /** what is left of the local day: the cards due now and the ones that come before midnight */
   const left = status.due + status.laterToday;
-  /** the weakest card is named whenever some card is active, even when there are no children */
+  /** the weakest adult is named when there are adults: the icon of its directory (if any), the id, the rest, the fails */
   const weakest = status.weakest
-    ? `  weakest: ${status.weakest.id} ${formatSpan(status.weakest.interval)} (${status.weakest.fails} fail${status.weakest.fails === 1 ? '' : 's'})`
+    ? `  weakest: ${status.weakest.icon ? status.weakest.icon + ' ' : ''}${status.weakest.id} ${formatSpan(status.weakest.interval)} (${status.weakest.fails} fail${status.weakest.fails === 1 ? '' : 's'})`
     : '';
   /** keep the two ❐ lines aligned by reusing the exact prefix (symbol width varies across terminals) */
   const todayReviewed = `${label('☰ Today')}❐ ${status.reviewed} reviewed (${status.right} right, ${status.fail} fail, ${status.postponed} postponed)`;
@@ -182,13 +197,13 @@ export function renderStatus(path: string, status: Status, now: number): string[
     `${todayPrefix}❐ ${left} card${left === 1 ? '' : 's'} left today (${status.due} due now, ${status.laterToday} later)`,
     '',
     `${label('⌛︎ Due')}${status.due} / ${status.total} card${status.total === 1 ? '' : 's'}`,
-    `${label('')}${bar(status.total > 0 ? status.due / status.total : 0)} ${dueShare}%`,
+    `${label('')}${bar(status.total > 0 ? resting / status.total : 0)} ${restingShare}%`,
     '',
     `${label('⬢ Integrity')}${integrity}%  (safe ${formatSpan(safe)} / total ${formatSpan(status.totalPower)})`,
     `${label('')}${bar(integrity / 100)}  at risk ${formatSpan(status.atRiskPower)}`,
     '',
-    `${label('⬟ Children')}${status.children} / ${status.total} card${status.total === 1 ? '' : 's'} (rest < ${CHILD_INTERVAL_MS / HOUR}h)`,
-    `${label('')}${bar(status.total > 0 ? status.children / status.total : 0)} ${share(status.children, status.total)}%${weakest}`,
+    `${label('⬟ Adults')}${status.adults} / ${status.total} card${status.total === 1 ? '' : 's'} (rest > ${ADULT_INTERVAL_MS / HOUR}h)`,
+    `${label('')}${bar(status.total > 0 ? status.adults / status.total : 0)} ${share(status.adults, status.total)}%${weakest}`,
   ];
   return lines.map((line) => (line === '' ? line : INDENT + line));
 }

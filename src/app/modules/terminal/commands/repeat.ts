@@ -552,6 +552,9 @@ export const status: TerminalCommand = {
     'Today (the local day) counts reviewed = right (also /same) + fail (/nullify). wrong is not shown: it is not a state of a card; postponed is not a review, it is counted apart',
     'Due is next <= now; every card of the path counts, in the power too',
     'Power of a card is its rest (next - prev); a new card has none. integrity = (total power - power of the due cards) / total power, 100% when there is no power. 20 cards of 5 h with 2 due: at risk 10 h, integrity 90%',
+    'Due shows due / total; its bar and percent are the resting share (the cards that are not due), so a fuller bar is healthier',
+    'Adults are the cards with a rest longer than 24 h (exactly 24 h is not an adult; a new card has no rest). The line is N / total cards (rest > 24h), the bar is N / total: fuller is better',
+    'weakest is the adult with the shortest rest (then more fails, older born, smaller id): the icon of its directory, the id, the rest and the fails; children (rest <= 24 h) are never named, and with no adults there is no weakest',
     'The bars are 10 characters wide: ▰ filled, ▱ empty; a share above 0 fills at least one, below 100% leaves at least one empty',
   ],
   async run(args, ctx) {
@@ -562,7 +565,12 @@ export const status: TerminalCommand = {
     const cards = await ctx.core.cardsUnder(owner);
     const log = await ctx.core.reviews(0, cards.map(({ card }) => card.id));
     const now = Date.now();
-    const found = statusOf(cards.map(({ card }) => card), log, now);
+    /** every card carries the icon of its directory, so `weakest` can show it */
+    const found = statusOf(
+      cards.map(({ card, dir }) => ({ ...card, ...(dir?.icon ? { icon: dir.icon } : {}) })),
+      log,
+      now
+    );
     ctx.out(renderStatus(args[0] ?? ctx.terminal.pwd(), found, now).join('\n'));
   },
   async complete(partial, ctx, before = []) {

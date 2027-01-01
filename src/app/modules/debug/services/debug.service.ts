@@ -2931,7 +2931,7 @@ export class DebugService {
         const stEmpty = (await run('status StEmpty')).out;
         const stBad = [(await run('status -x')).err, (await run('status LogDir StEmpty')).err];
         check(
-          'status: the dashboard of LogDir has the title, the icons, the bars, cards left today, children with the weakest and reviewed = right + fail, without wrong',
+          'status: the dashboard of LogDir has the title, the icons, the bars, cards left today, adults with the weakest adult and reviewed = right + fail, without wrong',
           stLines[0] === '  Status \u2014 LogDir' &&
             stLine('\u23f0\ufe0e Next').length > 0 &&
             stLine('\u2630 Today') ===
@@ -2941,8 +2941,9 @@ export class DebugService {
             /^ {15}[\u25b0\u25b1]{10} \d+%$/m.test(stOut) &&
             /^ {2}\u2b22 Integrity {2}\d+%  \(safe \d+:\d\d:\d\d \/ total \d+:\d\d:\d\d\)$/m.test(stOut) &&
             /^ {15}[\u25b0\u25b1]{10}  at risk \d+:\d\d:\d\d$/m.test(stOut) &&
-            /^ {2}\u2b1f Children {3}\d+ \/ \d+ cards? \(rest < 10h\)$/m.test(stOut) &&
-            /^ {15}[\u25b0\u25b1]{10} \d+%(  weakest: \S+ \d+:\d\d:\d\d \(\d+ fails?\))?$/m.test(stOut) &&
+            /^ {2}\u2b1f Adults {5}\d+ \/ \d+ cards? \(rest > 24h\)$/m.test(stOut) &&
+            /^ {15}[\u25b0\u25b1]{10} \d+%(  weakest: (\S+ )?\S+ \d+:\d\d:\d\d \(\d+ fails?\))?$/m.test(stOut) &&
+            !/Children|Resting/.test(stOut) &&
             !/wrong|NaN/.test(stOut),
           stOut
         );
@@ -2952,7 +2953,7 @@ export class DebugService {
             stEmpty.includes('no cards to wait for') &&
             stEmpty.includes('Integrity  100%') &&
             stEmpty.includes('\u2750 0 cards left today (0 due now, 0 later)') &&
-            stEmpty.includes('Children   0 / 0 cards (rest < 10h)') &&
+            stEmpty.includes('Adults     0 / 0 cards (rest > 24h)') &&
             !stEmpty.includes('weakest') &&
             stEmpty.includes('\u2750 0 reviewed (0 right, 0 fail, 0 postponed)') &&
             !stEmpty.includes('NaN'),

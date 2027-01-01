@@ -269,10 +269,10 @@ and `find` tables now follows the width of the screen (`ShellService.columns`, m
 runs, `CommandContext.columns`): the sides share what the other columns leave, never narrower than 12; without a width (a test) 28.
 
 **`status [path]`** is a compact dashboard of the deck under the path (`repeat/status.ts`, pure: `statusOf` counts, `renderStatus`
-makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰` (today), `⌛︎` (due), `⬢` (integrity), `⬟` (children), `❐` (cards), all monochrome (`⌛︎` has the text selector `U+FE0E`); bars of 10 characters (`▰` / `▱`).
+makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰` (today), `⌛︎` (due), `⬢` (integrity), `⬟` (adults), `❐` (cards), all monochrome (`⌛︎` has the text selector `U+FE0E`); bars of 10 characters (`▰` / `▱`).
 **Reviewed** here is `right + same + fail`: `wrong` is not shown and not counted (it is not a state of a card), `postpone` is counted apart.
 Due is `next <= now`; every card of the scope counts. Integrity is `(totalPower - atRiskPower) / totalPower`, the power of a
-card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. The line under Today counts the cards left today: due now plus the cards that become due before 23:59:59.999 of the local day (`endOfDay`). **Children** are the cards with a rest under `CHILD_INTERVAL_MS` (10 h, a constant, no flag), with the share of the scope and the weakest card (`weakestOf`: the shortest rest, then more fails, then older `born`, then the id). No scheduler rule is
+card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. The line under Today counts the cards left today: due now plus the cards that become due before 23:59:59.999 of the local day (`endOfDay`). **Adults** are the cards with a rest **over** `ADULT_INTERVAL_MS` (24 h, a constant, no flag; exactly 24 h and a new card with rest 0 are not adults), with the share of the scope (`N / total`, a fuller bar is better) and the weakest **adult** (`weakestOf` over the adults: the shortest rest, then more fails, then older `born`, then the id; it is printed with the icon of the card's directory). The bar of **Due** shows the resting share (`(total - due) / total`) while its text stays `due / total`. No scheduler rule is
 changed. A flag or two paths are an error; Tab completes a directory.
 
 **`stats -c` / `stats --calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure: it makes the lines, the command
