@@ -3,10 +3,12 @@
 ## Context
 
 `status` (`terminal/commands/repeat.ts`) reads `core.cardsUnder(owner)`, the review log and now,
-and prints `renderStatus` (`repeat/status.ts`). It has no flags except a path; `ls` already uses
-`-f` / `--full` for the long form. `repeat/calendar.ts` has a vertical ASCII histogram for
-`stats -c`; for this panel the owner chose **horizontal** bars (C2). There is no `suspended`
-state any more (`openspec/changes/remove-suspended/`): all cards in the scope are counted.
+and prints `renderStatus` (`repeat/status.ts`). `status -f` / `--full` was first built as a
+horizontal bar list with power-of-two buckets (`1d..2048d`); the owner's review (2027-01-02,
+`image.png`) says the visualization is wrong and must look like the attached chart: a vertical
+ASCII histogram with a y-axis, range buckets and counts under the labels. There is no
+`suspended` state any more (`openspec/changes/remove-suspended/`): all cards in the scope are
+counted.
 
 ## Flag and output (C3, C4 A)
 
@@ -14,49 +16,58 @@ state any more (`openspec/changes/remove-suspended/`): all cards in the scope ar
   `Usage: status [-f|--full] [path]`). `-f` and `--full` are the same.
 - Without the flag: output is byte-for-byte what it is today (aside from the Adults change).
 - With the flag: the compact dashboard, a blank line, then the full section:
-  summary lines (total, children, adults, median, mean, peak) and the horizontal histogram.
+  summary lines (total, children, adults, median, mean, peak) and the vertical histogram.
 - Only summary + histogram (C4 A): no per-directory breakdown, no points, no queue.
 
-## Generation buckets (C1, owner: "точь-в-точь как на картинке")
+## Time-range buckets (like the owner's image)
 
-The photo: cards grouped by repetition generation, steps x2: `1д, 2д, 4д, 8д, 16д, 32д, 64д,
-128д, 256д, 512д, 1024д, 2048д`; header `Всего карточек 2 185`, `Пик ступени 1 024 дня`, `Доля
-пика 35,4 %`. The owner's example JS computes `step = 2 ** Math.round(log2(days))` (nearest
-power of two).
+Reference (`image.png`): header `Всего узлов: 2185 | Средний интервал: 623.5 дн.`; y-axis ticks
+`657, 610, 563, …, 47`; bars; baseline `+----…`; labels
+`< 7 дн. | 7-30 дн. | 1-3 мес. | 3-6 мес. | 6-12 мес. | 1-2 года | 2-3 года | 3-5 лет | > 5 лет`;
+counts under the labels `17, 19, 114, 171, 358, 657, 586, 263, 0`.
 
-Pure function `generationOf(restMs)`:
+Buckets of `rest = next - prev` (ms), half-open `[from, to)`, `MONTH = 30 days`,
+`YEAR = 365 days`:
 
-- `rest < 1 day`: bucket `0` (new / reset / weak);
-- `rest >= 1 day`: `step = 2 ** Math.round(log2(rest / DAY))` days; labels `${step}d` (`1d`,
-  `2d`, `4d`, `8d`, `16d`, ..., `1024d`, `2048d`); everything above the last shown step is
-  collected in the last bucket.
-- Counts and shares are over all cards of the scope (no suspended filtering exists any more).
-- The `0` bucket is labelled `0` (it holds the cards without a day of rest).
+| Label | Range |
+|---|---|
+| `<7d` | `rest < 7d` |
+| `7-30d` | `7d <= rest < 30d` |
+| `1-3m` | `30d <= rest < 90d` |
+| `3-6m` | `90d <= rest < 180d` |
+| `6-12m` | `180d <= rest < 365d` |
+| `1-2y` | `365d <= rest < 730d` |
+| `2-3y` | `730d <= rest < 1095d` |
+| `3-5y` | `1095d <= rest < 1825d` |
+| `>5y` | `rest >= 1825d` |
 
-Summary on the panel: total cards, children (`rest <= 24h`), adults (`rest > 24h`), median
-rest, mean rest, peak generation and its share. Median and mean are over all cards in scope,
-shown in `dd:hh:mm` (or days/hours for readability).
+- Labels are in English in the app (`<7d`, `7-30d`, `1-3m`, `3-6m`, `6-12m`, `1-2y`, `2-3y`,
+  `3-5y`, `>5y`); the owner's image is Russian only as an illustration.
+- All 9 buckets are always printed, with the count of cards of each bucket under its label
+  (including `0`).
+- Summary keeps: total cards, children (`rest <= 24h`), adults (`rest > 24h`), median rest, mean
+  rest (in days with one decimal, like `623.5d`), peak bucket and its share.
 
-## Horizontal bars (C2)
+## Vertical ASCII histogram
 
-One line per generation that has cards (or all generations? — only non-empty buckets plus the
-peak; see tests), ASCII/text: bar width fixed (e.g. 10 cells), filled with a monochrome block
-character (`█`; the status bars use `▰`/`▱` — the same `bar(ratio)` helper can be reused), then
-the percent and the count:
-
-```
-  1d  ████████ 35% (120)
-  4d  ██ 8% (27)
-```
-
-All labels are right-aligned in a monospace font so the bars start in the same column; no color
-emoji; empty scope prints zeros / nothing, never `NaN`.
+- About 14 rows of height (a constant): the top row equals the largest bucket count (0 when all
+  empty); each row's tick label on the left is `round(level)` where `level` steps from the top
+  down to the first step (`top / rows`), right-aligned; the axis is `|` for each row; the
+  baseline is `+` followed by `-` up to the last bar column.
+- Each bucket has a bar column (e.g. 3 chars wide, gap after it) filled from the baseline up to
+  its count with `█`, empty above; all bar columns fit in ~60–80 columns.
+- Under the baseline: a row of labels (centered under each bar column), then a row of counts
+  (right-aligned under the label).
+- All monospace-aligned; empty scope prints zeros / no bars, never `NaN`.
+- Pure functions (`repeat/generations.ts`): `bucketOf(restMs)`, `generationsOf(cards)` (counts
+  per bucket, total, children, adults, median, mean, peak), `renderFull(found)`; the command
+  only passes cards.
 
 ## Tests
 
-- Karma specs for `generationOf` boundaries (0, <1d, 1d, nearest round: 1.4d -> 1d, 3d -> 4d,
-  2.9d -> 4d; 2048d+ -> last bucket), counts, shares, median/mean, children (`<= 24h`),
-  adults (`> 24h`), empty scope.
-- `debug.service.ts` in-app `test`: `status -f` shows the dashboard + summary + horizontal
-  histogram + children, no `NaN`; bad flag usage; bare `status` unchanged; `--full` equals `-f`.
+- Karma specs: bucket boundaries (0, 7d-1ms, 7d, 30d, 30d-1ms, 90d, 180d, 365d, 730d, 1095d,
+  1825d), counts, shares, median/mean, children (`<= 24h`), adults (`> 24h`), peak, empty
+  scope, vertical chart rows/axis/labels/counts alignment, no color emoji, no `NaN`.
+- `debug.service.ts` in-app `test`: `status -f` shows the dashboard + summary + vertical chart
+  + counts; bad flag usage; bare `status` unchanged; `--full` equals `-f`.
 - Karma green, `npx tsc -p tsconfig.app.json --noEmit` clean.

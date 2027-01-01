@@ -542,13 +542,13 @@ export const status: TerminalCommand = {
   why:
     'One compact screen about the state of the cards under the path (the current directory by default, the ' +
     'directories below it too): how many are due, when the next one comes, what was reviewed today and how much of ' +
-    'the accumulated rest is safe. With -f (--full) it adds the full state of the base: a summary and a histogram of ' +
-    'the cards by the generation of their rest. Only reads: nothing is changed.',
+    'the accumulated rest is safe. With -f (--full) it adds the full state of the base: a summary and a vertical histogram of ' +
+    'the cards by the time range of their rest. Only reads: nothing is changed.',
   examples: [
     'status  # the cards of this directory and of the ones below it',
     'status French  # only French',
     'status /  # everything',
-    'status -f  # the dashboard, then the summary and the histogram of generations',
+    'status -f  # the dashboard, then the summary and the vertical histogram of the time ranges',
     'status --full /  # the same flag written long, for the whole base',
   ],
   notes: [
@@ -561,8 +561,8 @@ export const status: TerminalCommand = {
     'weakest is the adult with the shortest rest (then more fails, older born, smaller id): the icon of its directory, the id, the rest and the fails; children (rest <= 24 h) are never named, and with no adults there is no weakest',
     'The bars are 10 characters wide: ▰ filled, ▱ empty; a share above 0 fills at least one, below 100% leaves at least one empty',
     '-f and --full are the same boolean flag (no colon). Bare status prints the compact dashboard only; with the flag the same dashboard is followed by the full section. An unknown flag or two paths are an error',
-    'Full section: total cards, children (rest <= 24 h), adults (rest > 24 h), the median and the mean rest (dd:hh:mm), the peak generation and its share, then a horizontal bar per generation that has cards (share and count)',
-    'Generations are "by steps": a rest under 1 day is 0, else the nearest power of two in days, 2^round(log2(days)): 1d, 2d, 4d ... 1024d, 2048d; a longer rest goes into 2048d. No split by directory, no points, no queue',
+    'Full section: total cards, children (rest <= 24 h), adults (rest > 24 h), the median and the mean rest in days (623.5d), the peak range and its share, then a vertical histogram: a y-axis of counts (14 rows, the top is the largest bucket), █ bars on a +--- baseline, the labels of all 9 ranges under it and the count of each (0 too) under the labels',
+    'Ranges of the rest (half-open, 1m = 30 d, 1y = 365 d): <7d, 7-30d, 1-3m, 3-6m, 6-12m, 1-2y, 2-3y, 3-5y, >5y (from 1825 d). No split by directory, no points, no queue',
   ],
   async run(args, ctx) {
     const { full, path } = parseStatus(args);

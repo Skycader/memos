@@ -274,10 +274,11 @@ makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰
 Due is `next <= now`; every card of the scope counts. Integrity is `(totalPower - atRiskPower) / totalPower`, the power of a
 card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. The line under Today counts the cards left today: due now plus the cards that become due before 23:59:59.999 of the local day (`endOfDay`). **Adults** are the cards with a rest **over** `ADULT_INTERVAL_MS` (24 h, a constant, no flag; exactly 24 h and a new card with rest 0 are not adults), with the share of the scope (`N / total`, a fuller bar is better) and the weakest **adult** (`weakestOf` over the adults: the shortest rest, then more fails, then older `born`, then the id; it is printed with the icon of the card's directory). The bar of **Due** shows the resting share (`(total - due) / total`) while its text stays `due / total`.
 **`status -f` / `--full`** (one boolean flag, before or after the path; an unknown flag, a value or two paths give `Usage: status [-f|--full] [path]`)
-prints the dashboard, a blank line and the full section (`repeat/generations.ts`, pure: `generationOf`, `generationsOf`, `renderFull`, `parseStatus`):
-the total, the children (`rest <= 24h`), the adults (`rest > 24h`), the median and the mean rest, the peak generation with its share, and a
-horizontal histogram, one 20-character bar (`▰` / `▱`) with the percent and the count for every generation that has cards. The generations
-are "by steps" only: a rest under 1 day is `0`, else `2^round(log2(days))` (`1d, 2d, 4d ... 1024d, 2048d`), a longer rest goes into `2048d`.
+prints the dashboard, a blank line and the full section (`repeat/generations.ts`, pure: `bucketOf`, `generationsOf`, `renderFull`, `parseStatus`):
+the total, the children (`rest <= 24h`), the adults (`rest > 24h`), the median and the mean rest in days with one decimal (`623.5d`), the peak range with its share,
+and a vertical ASCII histogram: a y-axis of counts on the left (14 rows, the top is the largest bucket, ticks `round(max * k / 14)`), `|`, `█` bars up from a `+---` baseline,
+the labels of all 9 ranges under it and the count of each (`0` too) under the labels. The ranges of the rest are half-open (`1m = 30d`, `1y = 365d`):
+`<7d, 7-30d, 1-3m, 3-6m, 6-12m, 1-2y, 2-3y, 3-5y, >5y` (the last from 1825 d). Monochrome, no colour emoji, no `NaN` for an empty scope.
 No split by directory, no points, no queue. Tab completes `-f` / `--full` and a path. No scheduler rule is
 changed. A flag or two paths are an error; Tab completes a directory.
 

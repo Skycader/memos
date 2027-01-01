@@ -3,21 +3,21 @@
 ## Purpose
 
 `status -f` / `status --full` shows the full state of the base: how cards are distributed over
-repetition generations, with the backbone interval, its share and the number of weak cards.
+intervals, with a vertical ASCII histogram, its mean interval and the number of weak cards.
 
 ## ADDED Requirements
 
 ### Requirement: `status -f` / `--full`
-`status` SHALL accept the boolean flag `-f` (alias `--full`) before the optional path. Without
-the flag the compact dashboard SHALL stay unchanged. With the flag, after the dashboard, the
-command SHALL print a full-state section for the same scope with summary numbers (total cards,
-children with rest 24 h or less, adults with rest greater than 24 h, median and mean rest, peak
-generation and its share) and a generation histogram. Unknown flags or two paths SHALL be
-refused with `Usage: status [-f|--full] [path]`.
+`status` SHALL accept the boolean flag `-f` (alias `--full`) before or after the optional path.
+Without the flag the compact dashboard SHALL stay unchanged. With the flag, after the dashboard,
+the command SHALL print a full-state section for the same scope with summary numbers (total
+cards, children with rest 24 h or less, adults with rest greater than 24 h, median and mean
+rest, peak bucket and its share) and a histogram. Unknown flags or two paths SHALL be refused
+with `Usage: status [-f|--full] [path]`.
 
 #### Scenario: Full dashboard
 - **WHEN** the user runs `status -f`
-- **THEN** the output starts with the usual `status` dashboard and continues with the summary and the generation histogram
+- **THEN** the output starts with the usual `status` dashboard and continues with the summary and the histogram
 
 #### Scenario: `--full` is `-f`
 - **WHEN** the user runs `status --full`
@@ -27,26 +27,32 @@ refused with `Usage: status [-f|--full] [path]`.
 - **WHEN** the user runs `status` without a flag
 - **THEN** the output is the compact dashboard only, without the full-state section
 
-### Requirement: Generation histogram
-The histogram SHALL count all cards of the scope by their rest (`next - prev`): rest under one
-day in bucket `0`; otherwise the nearest power of two in days (`2^round(log2)` days, labelled
-`1d`, `2d`, `4d`, `8d`, ..., `1024d`, `2048d`), with everything above the last shown step in the
-last bucket. It SHALL be drawn as horizontal ASCII/text bars, one line per generation, with the
-count and the share; monochrome text symbols, no color emoji; the labels SHALL align in a
-monospace font; an empty scope SHALL print no `NaN`.
+### Requirement: Time-range histogram
+The histogram SHALL count all cards of the scope by their rest (`next - prev`) into nine
+half-open range buckets (`1m = 30d`, `1y = 365d`): `<7d`, `7-30d`, `1-3m`, `3-6m`, `6-12m`,
+`1-2y`, `2-3y`, `3-5y`, `>5y` (the last `>= 1825d`). It SHALL be drawn as a **vertical ASCII
+histogram** like the owner's `image.png`: a y-axis on the left with numeric ticks (about 14
+rows, the top equal to the largest bucket count), vertical `█` bars on a `+---` baseline, a row
+of labels under the bars and a row of counts under the labels; all nine buckets SHALL be
+labelled and counted. Monochrome text only, no color emoji; an empty scope SHALL print zeros and
+no `NaN`.
 
-#### Scenario: Backbone at two powers
-- **WHEN** most cards rest about 1024 days and a few rest 2–4 days
-- **THEN** the `1024d` bar dominates the histogram and the peak line names `1024d` with its share
+#### Scenario: Buckets by time range
+- **WHEN** the cards have rests 0, 3 days, 7 days, 29 days, 30 days, 365 days and 2000 days
+- **THEN** they are counted in `<7d`, `7-30d`, `1-3m`, `1-2y` and `>5y` according to the half-open ranges
+
+#### Scenario: Vertical chart like the owner's image
+- **WHEN** the largest bucket has 657 cards
+- **THEN** the top y-axis tick is 657, the bars rise from the baseline, and the labels and counts are printed under each bar column
+
+#### Scenario: Empty scope
+- **WHEN** there are no cards in the scope
+- **THEN** the histogram has no bars, all counts are 0 and there is no `NaN`
+
+### Requirement: Summary of the full section
+The full section SHALL show total cards, children (`rest <= 24h`), adults (`rest > 24h`), median
+rest, mean rest (in days, e.g. `623.5d`), and the peak bucket with its share.
 
 #### Scenario: Weak cards visible
 - **WHEN** 90 of 100 cards rest 24 hours or less
-- **THEN** the summary reports 90 children (rest <= 24h) and the `0` bucket reflects the cards without a day of rest
-
-### Requirement: Only "by steps" grouping
-`status -f` SHALL use the "by steps" (generation x2) grouping only; a "by terms" grouping is
-not part of this change.
-
-#### Scenario: No terms mode
-- **WHEN** the user asks for help of `status`
-- **THEN** only `-f` / `--full` and the path are described, with no terms flag
+- **THEN** the summary reports 90 children (rest <= 24h) and the histogram's `<7d` bucket holds them

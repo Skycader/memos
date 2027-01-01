@@ -1,33 +1,55 @@
-import { DAY, formatSpan, intervalOf, Schedule } from './schedule';
-import { ADULT_INTERVAL_MS, bar, INDENT, share } from './status';
+import { DAY, intervalOf, Schedule } from './schedule';
+import { ADULT_INTERVAL_MS, INDENT, share } from './status';
 import { readOption, rejectEquals, noValue } from '../core/models/options';
 
 /**
- * The full section of `status -f`: the cards by the generation of their rest (`next - prev`), "by steps" only.
- * Pure: nothing is read here, the cards are given
+ * The full section of `status -f`: the cards by the time range of their rest (`next - prev`) as a vertical ASCII
+ * histogram with a y-axis. Pure: nothing is read here, the cards are given
  */
 
 export const STATUS_USAGE = 'Usage: status [-f|--full] [path]';
 
-/** the biggest step shown, in days: 2^11 = 2048; a longer rest goes into this bucket too */
-export const LAST_STEP_EXPONENT = 11;
+/** 1m = 30 days, 1y = 365 days */
+export const MONTH = 30 * DAY;
+export const YEAR = 365 * DAY;
 
-/** `0` (less than a day of rest), then `1d, 2d, 4d, ... 1024d, 2048d` */
-export const GENERATIONS: string[] = ['0', ...Array.from({ length: LAST_STEP_EXPONENT + 1 }, (_, at) => `${2 ** at}d`)];
+/** the buckets, half-open `[from, to)`; the last one has no end (`>= 1825d`) */
+export const BUCKETS: { label: string; from: number }[] = [
+  { label: '<7d', from: 0 },
+  { label: '7-30d', from: 7 * DAY },
+  { label: '1-3m', from: MONTH },
+  { label: '3-6m', from: 3 * MONTH },
+  { label: '6-12m', from: 6 * MONTH },
+  { label: '1-2y', from: YEAR },
+  { label: '2-3y', from: 2 * YEAR },
+  { label: '3-5y', from: 3 * YEAR },
+  { label: '>5y', from: 5 * YEAR },
+];
 
-/** the width of a bar of the histogram, in characters */
-export const HISTOGRAM_WIDTH = 20;
+/** the labels of the buckets, in the order of the chart */
+export const LABELS: string[] = BUCKETS.map(({ label }) => label);
+
+/** the height of the chart in rows (the top row is the largest count) */
+export const CHART_ROWS = 14;
+
+/** the width of the column of one bucket, in characters; it grows when a count needs more */
+export const COLUMN_WIDTH = 7;
+
+/** a bar is this many `█` wide */
+const BAR_WIDTH = 2;
 
 /**
- * The generation of a rest: the index in GENERATIONS. A rest under one day is `0`; else the nearest power of two in
- * days, `2 ** Math.round(Math.log2(days))` (the exponent is rounded: 1.4 d is 1d, 1.5 d is 2d, 2.9 d and 3 d are 4d),
- * and everything above the last step is the last one
+ * The bucket of a rest: the index in BUCKETS. `<7d` takes everything under 7 days (0, a new card, a negative or
+ * broken value too), the last one takes everything from 1825 days
  * @param restMs `next - prev`, ms
  */
-export function generationOf(restMs: number): number {
-  if (!Number.isFinite(restMs) || restMs < DAY) return 0;
-  const exponent = Math.round(Math.log2(restMs / DAY));
-  return 1 + Math.min(LAST_STEP_EXPONENT, Math.max(0, exponent));
+export function bucketOf(restMs: number): number {
+  if (!Number.isFinite(restMs)) return 0;
+  let found = 0;
+  BUCKETS.forEach(({ from }, at) => {
+    if (restMs >= from) found = at;
+  });
+  return found;
 }
 
 /** the numbers of the full section */
@@ -39,25 +61,24 @@ export interface Generations {
   adults: number;
   /** the median rest of all the cards, ms (0 for no cards) */
   median: number;
-  /** the mean rest of all the cards, ms, rounded (0 for no cards) */
+  /** the mean rest of all the cards, ms (0 for no cards) */
   mean: number;
-  /** how many cards each generation has, in the order of GENERATIONS */
+  /** how many cards each bucket has, in the order of BUCKETS */
   counts: number[];
-  /** the index of the generation with the most cards (the first one on a tie); undefined for no cards */
+  /** the index of the bucket with the most cards (the first one on a tie); undefined for no cards */
   peak?: number;
 }
 
-/** count the cards of the scope by generation */
+/** count the cards of the scope by bucket */
 export function generationsOf(cards: Schedule[]): Generations {
   const rests = cards.map(intervalOf).sort((a, b) => a - b);
-  const counts = GENERATIONS.map(() => 0);
-  for (const rest of rests) counts[generationOf(rest)]++;
+  const counts = BUCKETS.map(() => 0);
+  for (const rest of rests) counts[bucketOf(rest)]++;
   const total = rests.length;
   const middle = Math.floor(total / 2);
-  const median = total === 0 ? 0 : total % 2 === 1 ? rests[middle] : Math.floor((rests[middle - 1] + rests[middle]) / 2);
-  const mean = total === 0 ? 0 : Math.round(rests.reduce((sum, rest) => sum + rest, 0) / total);
+  const median = total === 0 ? 0 : total % 2 === 1 ? rests[middle] : (rests[middle - 1] + rests[middle]) / 2;
+  const mean = total === 0 ? 0 : rests.reduce((sum, rest) => sum + rest, 0) / total;
   const adults = rests.filter((rest) => rest > ADULT_INTERVAL_MS).length;
-  const most = Math.max(...counts);
   return {
     total,
     children: total - adults,
@@ -65,51 +86,67 @@ export function generationsOf(cards: Schedule[]): Generations {
     median,
     mean,
     counts,
-    peak: total === 0 ? undefined : counts.indexOf(most),
+    peak: total === 0 ? undefined : counts.indexOf(Math.max(...counts)),
   };
 }
 
-/** the percent of a share as text: a non-empty generation is never shown as 0% */
+/** days with one decimal: 623.5d */
+export function daysText(ms: number): string {
+  return `${(Math.round((ms / DAY) * 10) / 10).toFixed(1)}d`;
+}
+
+/** the percent of a share as text: a non-empty bucket is never shown as 0% */
 function percentText(count: number, total: number): string {
   const whole = share(count, total);
   return count > 0 && whole === 0 ? '<1%' : `${whole}%`;
 }
 
+/** the text in the middle of a cell of `width` characters (the extra space goes to the right) */
+function centered(text: string, width: number): string {
+  const left = Math.max(0, Math.floor((width - text.length) / 2));
+  return (' '.repeat(left) + text).padEnd(width);
+}
+
 /**
- * The lines of the full section: the summary and the horizontal histogram, one line per generation that has cards.
- * Monochrome text only (`▰` / `▱`), the labels, the bars, the percents and the counts line up in a monospace font
+ * The lines of the full section: the summary, then the vertical histogram: the y-axis with numeric ticks on the left
+ * (the top is the largest count, the step is top / rows), `█` bars up from the `+---` baseline, the labels of all
+ * the buckets under it and the counts (0 too) under the labels. Monochrome text, aligned in a monospace font
  */
 export function renderFull(found: Generations): string[] {
-  const pad = (text: string, width: number) => text + ' '.repeat(Math.max(0, width - text.length));
-  const key = (text: string) => pad(text, 14);
+  const key = (text: string) => text.padEnd(14);
+  const hours = ADULT_INTERVAL_MS / 3_600_000;
   const peak =
     found.peak === undefined
       ? '-'
-      : `${GENERATIONS[found.peak]}  ${percentText(found.counts[found.peak], found.total)} (${found.counts[found.peak]})`;
+      : `${LABELS[found.peak]}  ${percentText(found.counts[found.peak], found.total)} (${found.counts[found.peak]})`;
   const lines = [
-    'Full state (by steps)',
+    'Full state (by rest)',
     '',
     `${key('Total cards')}${found.total}`,
-    `${key('Children')}${found.children} (rest <= ${ADULT_INTERVAL_MS / 3_600_000}h)`,
-    `${key('Adults')}${found.adults} (rest > ${ADULT_INTERVAL_MS / 3_600_000}h)`,
-    `${key('Median rest')}${formatSpan(found.median)}`,
-    `${key('Mean rest')}${formatSpan(found.mean)}`,
+    `${key('Children')}${found.children} (rest <= ${hours}h)`,
+    `${key('Adults')}${found.adults} (rest > ${hours}h)`,
+    `${key('Median rest')}${daysText(found.median)}`,
+    `${key('Mean rest')}${daysText(found.mean)}`,
     `${key('Peak')}${peak}`,
     '',
   ];
-  if (found.total === 0) return [...lines, 'no cards'].map((line) => (line === '' ? line : INDENT + line));
 
-  const shown = found.counts.map((count, at) => ({ count, at })).filter(({ count }) => count > 0);
-  const labelWidth = Math.max(...shown.map(({ at }) => GENERATIONS[at].length));
-  const percents = shown.map(({ count }) => percentText(count, found.total));
-  const percentWidth = Math.max(...percents.map((text) => text.length));
-  const countWidth = Math.max(...shown.map(({ count }) => String(count).length));
-  shown.forEach(({ count, at }, row) => {
-    lines.push(
-      `${GENERATIONS[at].padStart(labelWidth)}  ${bar(count / found.total, HISTOGRAM_WIDTH)} ` +
-        `${percents[row].padStart(percentWidth)}  ${String(count).padStart(countWidth)}`
-    );
-  });
+  const top = Math.max(0, ...found.counts);
+  const width = Math.max(COLUMN_WIDTH, ...found.counts.map((count) => String(count).length + 2));
+  const tick = (row: number) => String(Math.round((top * row) / CHART_ROWS));
+  const tickWidth = tick(CHART_ROWS).length;
+  /** a non-empty bucket has a bar of at least one row */
+  const heights = found.counts.map((count) => (count > 0 ? Math.max(1, Math.round((count * CHART_ROWS) / top)) : 0));
+  const left = Math.floor((width - BAR_WIDTH) / 2);
+  const gutter = ' '.repeat(tickWidth + 2);
+
+  for (let row = CHART_ROWS; row >= 1; row--) {
+    const cells = heights.map((height) => (height >= row ? ' '.repeat(left) + '█'.repeat(BAR_WIDTH) : '').padEnd(width));
+    lines.push(`${tick(row).padStart(tickWidth)} |${cells.join('')}`.trimEnd());
+  }
+  lines.push(`${' '.repeat(tickWidth)} +${'-'.repeat(width * BUCKETS.length)}`);
+  lines.push(`${gutter}${LABELS.map((label) => centered(label, width)).join('')}`.trimEnd());
+  lines.push(`${gutter}${found.counts.map((count) => centered(String(count), width)).join('')}`.trimEnd());
   return lines.map((line) => (line === '' ? line : INDENT + line));
 }
 

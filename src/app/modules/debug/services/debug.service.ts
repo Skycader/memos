@@ -2964,7 +2964,7 @@ export class DebugService {
           stBad.every((message) => message.includes('Usage: status [-f|--full] [path]')),
           stBad.join(' | ')
         );
-        /** status -f / --full: the dashboard, then the full section (summary + horizontal histogram by steps) */
+        /** status -f / --full: the dashboard, then the full section (summary + vertical histogram by time ranges) */
         const stFull = (await run('status -f LogDir')).out;
         const stFullLong = (await run('status --full LogDir')).out;
         const stFullEmpty = (await run('status -f StEmpty')).out;
@@ -2974,31 +2974,40 @@ export class DebugService {
           (await run('status -f LogDir StEmpty')).err,
           (await run('status -f:1')).err,
         ];
-        const stFullRows = stFull.split('\n').filter((line) => /[\u25b0\u25b1]{20}/.test(line));
+        const stFullLines = stFull.split('\n');
+        const stChart = stFullLines.filter((line) => /^ {2} *\d+ \|/.test(line));
+        const stBase = stFullLines.findIndex((line) => /^ +\+-{63,}$/.test(line));
+        const stRanges = ['<7d', '7-30d', '1-3m', '3-6m', '6-12m', '1-2y', '2-3y', '3-5y', '>5y'];
+        const stCounts = (stFullLines[stBase + 2] ?? '').trim().split(/\s+/);
         check(
-          'status -f: the usual dashboard, then the summary and a horizontal histogram of generations; --full is -f; bare status has no full section',
+          'status -f: the usual dashboard, then the summary and a vertical histogram of the 9 time ranges with the counts under the labels; --full is -f; bare status has no full section',
           stFull.startsWith(stOut.split('\n').slice(0, 3).join('\n')) &&
-            stFull.includes('Full state (by steps)') &&
+            stFull.includes('Full state (by rest)') &&
             /^ {2}Total cards {3}\d+$/m.test(stFull) &&
             /^ {2}Children {6}\d+ \(rest <= 24h\)$/m.test(stFull) &&
             /^ {2}Adults {8}\d+ \(rest > 24h\)$/m.test(stFull) &&
-            /^ {2}Median rest {3}\d+:\d\d:\d\d$/m.test(stFull) &&
-            /^ {2}Mean rest {5}\d+:\d\d:\d\d$/m.test(stFull) &&
-            /^ {2}Peak {10}(0|\d+d) {2}(<1|\d+)% \(\d+\)$/m.test(stFull) &&
-            stFullRows.length > 0 &&
-            stFullRows.every((row) => /^ +(0|\d+d) {2}[\u25b0\u25b1]{20} +(<1|\d+)% {2} *\d+$/.test(row)) &&
-            stFullLong.replace(/\d\d:\d\d:\d\d/g, 't') === stFull.replace(/\d\d:\d\d:\d\d/g, 't') &&
+            /^ {2}Median rest {3}\d+\.\dd$/m.test(stFull) &&
+            /^ {2}Mean rest {5}\d+\.\dd$/m.test(stFull) &&
+            /^ {2}Peak {10}\S+ {2}(<1|\d+)% \(\d+\)$/m.test(stFull) &&
+            stChart.length === 14 &&
+            stBase === stFullLines.lastIndexOf(stChart[13]) + 1 &&
+            (stFullLines[stBase + 1] ?? '').trim().split(/\s+/).join(' ') === stRanges.join(' ') &&
+            stCounts.length === 9 &&
+            stCounts.every((count) => /^\d+$/.test(count)) &&
+            stCounts.reduce((sum, count) => sum + Number(count), 0) === Number(/Total cards {3}(\d+)/.exec(stFull)?.[1]) &&
+            stFullLong.slice(stFullLong.indexOf('Full state')) === stFull.slice(stFull.indexOf('Full state')) &&
             !stOut.includes('Full state') &&
-            !/NaN|Children\s+\d+ \/|[\u{1F300}-\u{1FAFF}]/u.test(stFull.replace(/\u{1F1EB}\u{1F1F7}/gu, '')),
+            !/NaN|[\u25b0\u25b1]{20}|[\u{1F300}-\u{1FAFF}]/u.test(stFull.slice(stFull.indexOf('Full state'))),
           stFull
         );
         check(
-          'status -f: an empty directory has zero totals, no peak, no bars and no NaN; a bad flag, two paths or a value is the usage error',
-          stFullEmpty.includes('Full state (by steps)') &&
+          'status -f: an empty directory has zero totals, no bars, all nine zeros under the labels and no NaN; a bad flag, two paths or a value is the usage error',
+          stFullEmpty.includes('Full state (by rest)') &&
             /^ {2}Total cards {3}0$/m.test(stFullEmpty) &&
             /^ {2}Peak {10}-$/m.test(stFullEmpty) &&
-            stFullEmpty.includes('no cards') &&
-            !/[\u25b0\u25b1]{20}/.test(stFullEmpty) &&
+            /^ {2}Mean rest {5}0\.0d$/m.test(stFullEmpty) &&
+            !stFullEmpty.includes('\u2588') &&
+            /^ 0 0 0 0 0 0 0 0 0$/m.test(stFullEmpty.replace(/ {2,}/g, ' ')) &&
             !stFullEmpty.includes('NaN') &&
             stFullBad.every((message) => message.includes('Usage: status [-f|--full] [path]') || message.includes('takes no value')),
           stFullEmpty + stFullBad.join(' | ')

@@ -62,10 +62,10 @@ context: |
   `ls` shows the icon of a directory in a column of its own (`id icon name sides`), `-` when it has none.
   `status [path]` is a read-only dashboard (repeat/status.ts, pure; icons ⏰︎ ☰ ⌛︎ ⬢ ⬟ ❐, monochrome, no colour emoji): left today = due now + cards with now < next <= endOfDay(now); Adults = cards with rest > ADULT_INTERVAL_MS (24h, constant, no flag; exactly 24h is not an adult, rest 0 is not) over the whole scope, `N / total` with a bar of N / total (fuller = better), with the weakest ADULT (shortest rest, then more fails, then older born, then id) printed as `weakest: <directory icon> <id> <rest> (<n> fails)`; due / total text, its bar and percent are the Resting share (total - due) / total (the word Resting is not printed),
   `status -f|--full [path]` (one boolean flag, no colon; an unknown flag, a value or two paths = `Usage: status [-f|--full] [path]`; repeat/generations.ts, pure)
-  prints the dashboard, a blank line and a full section: total cards, children (rest <= 24h), adults (rest > 24h), median and mean rest (dd:hh:mm), peak
-  generation and its share, and a HORIZONTAL histogram, one line per non-empty generation (20-char bar of ▰/▱, percent with `<1%` for a non-empty share
-  under one percent, count, right-aligned labels), monochrome, no colour emoji, no NaN (no cards: zeros, `Peak -`, `no cards`). Generations are BY STEPS only:
-  rest < 1 day is `0`, else 2^round(log2(days)) = 1d, 2d, 4d ... 1024d, 2048d, a longer rest goes into 2048d; no per-directory split, no points, no queue;
+  prints the dashboard, a blank line and a full section: total cards, children (rest <= 24h), adults (rest > 24h), median and mean rest (days, one decimal: 623.5d),
+  peak range and its share, and a VERTICAL ASCII histogram like the owner image: y-axis of counts (14 rows, top = the largest bucket, ticks round(max*k/14)), `|`, `█` bars
+  up from a `+---` baseline, the labels of all 9 ranges under it and the count of each (0 too) under the labels; monochrome, no colour emoji, no NaN (no cards: zeros, no bars,
+  `Peak -`). Buckets of rest = next - prev, half-open, 1m = 30d, 1y = 365d: <7d, 7-30d, 1-3m, 3-6m, 6-12m, 1-2y, 2-3y, 3-5y, >5y (last from 1825d); no per-directory split, no points, no queue;
   next (due now or in dd:hh:mm), today reviewed
   = right/same + fail (wrong is NOT shown or counted, postpone is apart), integrity = (totalPower - atRisk) / totalPower with
   power = intervalOf(card) over all the cards of the scope, 100% when no power; bars of 10 chars (▰▱), icons ⏰︎ ☰ ❐.
