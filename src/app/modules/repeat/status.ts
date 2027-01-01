@@ -12,7 +12,7 @@ import { startOfDay, summarize } from './stats';
  *
  * Power of a card is its rest, `intervalOf` (next - prev). Integrity is how much of the power of the
  * base is NOT waiting in the queue: (total - atRisk) / total, 100% when there is no power at all.
- * Cards put aside (`spec.suspended`) are not due and have no power here, as in `queue` and `ask`.
+ * Every card of the scope counts.
  */
 
 /** the width of a bar, in characters */
@@ -28,9 +28,9 @@ const EMPTY = '▱';
 export const CHILD_INTERVAL_MS = 10 * HOUR;
 
 /** what the dashboard needs of a card */
-export type StatusCard = Schedule & { id?: string; spec?: { suspended?: boolean; fails?: number; born?: number } };
+export type StatusCard = Schedule & { id?: string; spec?: { fails?: number; born?: number } };
 
-/** the weakest active card: the shortest rest */
+/** the weakest card: the shortest rest */
 export interface Weakest {
   id: string;
   /** its rest, ms */
@@ -39,9 +39,9 @@ export interface Weakest {
 }
 
 export interface Status {
-  /** the cards in the scope, those put aside too */
+  /** the cards in the scope */
   total: number;
-  /** due now: next <= now, not put aside */
+  /** due now: next <= now */
   due: number;
   /** when the nearest card that is not due comes, undefined when there is none (or something is due) */
   nextAt?: number;
@@ -50,15 +50,15 @@ export interface Status {
   right: number;
   fail: number;
   postponed: number;
-  /** the sum of the rests of the cards that are not put aside, ms */
+  /** the sum of the rests of all the cards, ms */
   totalPower: number;
   /** the same of the cards that are due now, ms */
   atRiskPower: number;
-  /** active cards that are not due yet but become due before the local day ends: now < next <= 23:59:59.999 */
+  /** cards that are not due yet but become due before the local day ends: now < next <= 23:59:59.999 */
   laterToday: number;
-  /** the active cards with a rest shorter than CHILD_INTERVAL_MS */
+  /** the cards with a rest shorter than CHILD_INTERVAL_MS */
   children: number;
-  /** the active card with the shortest rest; undefined when no card is active */
+  /** the card with the shortest rest; undefined when there are no cards */
   weakest?: Weakest;
 }
 
@@ -91,9 +91,8 @@ export function weakestOf(cards: StatusCard[]): Weakest | undefined {
  * @param reviews the review log of those cards (any period: only the local day of `now` is read)
  */
 export function statusOf(cards: StatusCard[], reviews: Review[], now: number): Status {
-  const active = cards.filter((card) => !card.spec?.suspended);
-  const due = active.filter((card) => card.next <= now);
-  const waiting = active.filter((card) => card.next > now).map((card) => card.next);
+  const due = cards.filter((card) => card.next <= now);
+  const waiting = cards.filter((card) => card.next > now).map((card) => card.next);
   const today = summarize('today', reviews, startOfDay(now));
   return {
     total: cards.length,
@@ -103,11 +102,11 @@ export function statusOf(cards: StatusCard[], reviews: Review[], now: number): S
     right: today.right,
     fail: today.fail,
     postponed: today.postponed,
-    totalPower: active.reduce((sum, card) => sum + intervalOf(card), 0),
+    totalPower: cards.reduce((sum, card) => sum + intervalOf(card), 0),
     atRiskPower: due.reduce((sum, card) => sum + intervalOf(card), 0),
-    laterToday: active.filter((card) => card.next > now && card.next <= endOfDay(now)).length,
-    children: active.filter((card) => intervalOf(card) < CHILD_INTERVAL_MS).length,
-    weakest: weakestOf(active),
+    laterToday: cards.filter((card) => card.next > now && card.next <= endOfDay(now)).length,
+    children: cards.filter((card) => intervalOf(card) < CHILD_INTERVAL_MS).length,
+    weakest: weakestOf(cards),
   };
 }
 

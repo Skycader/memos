@@ -1,6 +1,6 @@
 import { CardSPEC } from '../core/models/spec.model';
 import { Review, ReviewKind } from '../database/services/db';
-import { LEECH_FAILS, LEECH_TAG, markLeech, parseSuspended, applyMeta, tally } from './meta';
+import { LEECH_FAILS, LEECH_TAG, markLeech, applyMeta, tally } from './meta';
 import { DAY, HOUR } from './schedule';
 import { percent, periods, startOfDay, summarize } from './stats';
 
@@ -77,16 +77,15 @@ describe('stats', () => {
 describe('leech', () => {
   const spec = (extra: Partial<CardSPEC> = {}): CardSPEC => ({ status: [[], []], ...extra });
 
-  it('a card is not a leech before the limit, and is one at it: tag and put aside', () => {
+  it('a card is not a leech before the limit, and is one at it: the tag only', () => {
     let now = spec();
     for (let i = 1; i < LEECH_FAILS; i++) now = tally(now, 'fail');
     expect(now.fails).toBe(LEECH_FAILS - 1);
-    expect(now.suspended).toBeUndefined();
     expect(now.tags).toBeUndefined();
 
     now = tally(now, 'fail');
     expect(now.fails).toBe(LEECH_FAILS);
-    expect(now.suspended).toBeTrue();
+    expect('suspended' in now).toBeFalse();
     expect(now.tags).toEqual([LEECH_TAG]);
   });
 
@@ -95,29 +94,21 @@ describe('leech', () => {
     expect(result.tags).toEqual(['food', LEECH_TAG]);
   });
 
-  it('a card taken back is not put aside again by the next fail', () => {
-    const back = applyMeta(spec({ fails: LEECH_FAILS, tags: [LEECH_TAG], suspended: true }), { suspended: false });
-    expect(back.suspended).toBeUndefined();
-    const again = tally(back, 'fail');
+  it('a leech keeps its tag once: the next fail counts and adds nothing', () => {
+    const again = tally(spec({ fails: LEECH_FAILS, tags: [LEECH_TAG] }), 'fail');
     expect(again.fails).toBe(LEECH_FAILS + 1);
-    expect(again.suspended).toBeUndefined();
+    expect(again.tags).toEqual([LEECH_TAG]);
   });
 
   it('a right answer is never a leech', () => {
     const result = tally(spec({ fails: 20 }), 'right', HOUR);
-    expect(result.suspended).toBeUndefined();
+    expect(result.tags).toBeUndefined();
   });
 
-  it('parseSuspended reads yes and no in a few ways, nothing else', () => {
-    for (const word of ['yes', 'ON', 'true', '1']) expect(parseSuspended(word)).toBeTrue();
-    for (const word of ['no', 'off', 'False', '0']) expect(parseSuspended(word)).toBeFalse();
-    expect(() => parseSuspended('')).toThrowError(/yes or no/);
-    expect(() => parseSuspended('maybe')).toThrowError(/yes or no/);
-  });
-
-  it('applyMeta puts a card aside and takes it back', () => {
-    expect(applyMeta(spec(), { suspended: true }).suspended).toBeTrue();
-    const back = applyMeta(spec({ suspended: true }), { suspended: false });
-    expect('suspended' in back).toBeFalse();
+  it('an old suspended key of a card is ignored, and dropped when the meta is written', () => {
+    const old = { status: [[], []], suspended: true } as unknown as CardSPEC;
+    const after = applyMeta(old, { coef: 2 });
+    expect('suspended' in after).toBeFalse();
+    expect(after.coef).toBe(2);
   });
 });

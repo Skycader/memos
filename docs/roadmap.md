@@ -83,7 +83,7 @@ comes with a check in `test`.
 - Side order: deterministic rotation over all ordered pairs of askable sides, stored in `spec.round` (owner decision, 2026-12-24; no random choice).
 - Directions: `original -> translation` and back as separate states of one card
   (`spec.status` already has room for it).
-- Daily limits. ~~Leeches~~ (done: 8 start-overs tag the card `leech` and put it aside), ~~`maxInterval`~~ (done).
+- Daily limits. ~~Leeches~~ (done: 8 start-overs tag the card `leech`; it stays in the queue, `suspended` was removed), ~~`maxInterval`~~ (done).
 - Search and organisation: ~~`find`~~ (done: `find [-c <directory>] [-f] <text>`, `find #tag`), ~~`mv`~~ (done), ~~tags~~ (done). No `cp`: cards are flashcards, not files.
 
 ## 4. Safety of data

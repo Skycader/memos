@@ -52,7 +52,6 @@ export function cardBlock(card: Card, fields: string[], where: string, now: numb
     ['fails', String(spec.fails ?? 0)],
     ['tags', spec.tags?.length ? spec.tags.join(',') : '-'],
     ['tip', spec.tip ?? '-'],
-    ['aside', spec.suspended ? 'yes' : '-'],
   ];
   const keyWidth = Math.max(...facts.map(([key]) => key.length));
   return [

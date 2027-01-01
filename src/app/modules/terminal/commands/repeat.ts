@@ -89,8 +89,7 @@ async function dueCards(ctx: CommandContext, owner: string, now: number) {
   const priorities = await ctx.core.priorities();
   const due = dueOrder(all.map(({ card, dir }) => ({ card, dir })), now, priorities);
   const soon = all.filter(({ card }) => card.next > now).map(({ card }) => card.next);
-  const aside = all.filter(({ card }) => card.spec.suspended).length;
-  return { total: all.length, due, nextAt: soon.length ? Math.min(...soon) : undefined, priorities, aside };
+  return { total: all.length, due, nextAt: soon.length ? Math.min(...soon) : undefined, priorities };
 }
 
 /** how a round of one card went */
@@ -177,14 +176,16 @@ async function askOne(
         return { leave: false, result: 'moved', misses };
       } else if (name === '/nullify' || name === '/forgot') {
         /** the rest is lost down to zero: that is a fail, one line of the log (`/forgot` is the same fail) */
+        const wasLeech = card.spec.tags?.includes(LEECH_TAG) ?? false;
         card = await ctx.core.record(card.id, 'fail', nullify(at), { ...how, kind: 'fail' });
         ctx.out('Started over: the card is due at once');
         /** /forgot reminds: the right answer, whole, never cut */
         if (name === '/forgot') ctx.out(`Answer: ${card.contents[round.answer]}`);
-        if (card.spec.suspended)
+        /** said once, when the tag is given: the card stays in the queue */
+        if (!wasLeech && card.spec.tags?.includes(LEECH_TAG))
           ctx.chips([
             { text: 'leech', kind: 'warn', icon: 'move' },
-            { text: 'put aside after many fails: rewrite it, remove it, or edit <id> suspended:no', kind: 'plain' },
+            { text: 'tagged after many fails: rewrite it, lower its priority or postpone it', kind: 'plain' },
           ]);
         return { leave: false, result: 'moved', misses };
       } else if (name === '/same') {
@@ -230,7 +231,7 @@ export const queue: TerminalCommand = {
     const target = path !== undefined ? await ctx.terminal.resolve(here, path) : here;
     const owner = target.at(-1)?.id ?? '/';
     const now = Date.now();
-    const { total, due, nextAt, priorities, aside } = await dueCards(ctx, owner, now);
+    const { total, due, nextAt, priorities } = await dueCards(ctx, owner, now);
 
     const chips: Chip[] = [
       { text: `due: ${due.length}`, kind: due.length > 0 ? 'warn' : 'dim' },
@@ -242,7 +243,6 @@ export const queue: TerminalCommand = {
     ctx.chips(chips);
 
     if (limit > 0 && due.length > 0) ctx.out(queueTable(due, limit, now, priorities));
-    if (aside > 0) ctx.out(`${aside} card${aside === 1 ? ' is' : 's are'} put aside (suspended), see ls full`);
   },
   async complete(partial, ctx, before = []) {
     /** `full` or a number first, a directory last (a path is the last word of the line) */
@@ -386,8 +386,8 @@ export const ask: TerminalCommand = {
     'A side that is question only is always shown and never asked to be typed',
     'The side to type is never random: a card walks all ordered pairs of its sides, 1>2, 2>1 for two sides; 1>2, 1>3, 2>1, 2>3, 3>1, 3>2 for three (the side before > is shown, after it is typed). The place in the cycle is kept on the card (spec.round): it moves on only after a right answer (/same too), a wrong answer shows the same pair again, /postpone, /nullify and null keep it',
     'Letters are compared in any case, spaces around and between words do not count',
-    'Every answer, wrong one and /postpone is written to the review log (see stats); a card that was started over 8 times becomes a leech: it gets the tag leech and is put aside (suspended), out of ask and queue',
-    'ask -r [--max[:N]] [--count:N] [path] (-r, --random and --review are one flag) is the auditor: it takes only cards that are NOT due and not put aside, the blind spot of ask (a card recalled after 150 days rests 300, and a forgotten one would be found 290 days late). Plain ask -r draws at random (never the same card twice in a call); --max takes the longest rest (next - prev) first, then the least audited (review), then the id; --max:3 takes 3 cards, --count:3 draws 3 at random; 1 card by default. The value is after a colon; the old ask r and ask random are not read',
+    'Every answer, wrong one and /postpone is written to the review log (see stats); a card that was started over 8 times becomes a leech: it gets the tag leech and stays in the queue (lower its priority or postpone it if you want it less often)',
+    'ask -r [--max[:N]] [--count:N] [path] (-r, --random and --review are one flag) is the auditor: it takes only cards that are NOT due, the blind spot of ask (a card recalled after 150 days rests 300, and a forgotten one would be found 290 days late). Plain ask -r draws at random (never the same card twice in a call); --max takes the longest rest (next - prev) first, then the least audited (review), then the id; --max:3 takes 3 cards, --count:3 draws 3 at random; 1 card by default. The value is after a colon; the old ask r and ask random are not read',
     'In ask -r a right answer changes neither prev nor next (the rest is confirmed, not made longer or shorter): spec.review grows by 1 and spec.round moves to the next pair of sides, laps does not. A wrong answer is only written to the review log. /nullify is a standard fail: the card is due at once, fails + 1, a leech after 8. The review count goes back to 0 on a fail and on a right answer in the official ask; a wrong answer, /postpone and null leave it. Random is only the choice of the card, never of the side',
     'While the mode lasts every line is an answer or a /command, not a command of the terminal',
   ],
@@ -478,7 +478,7 @@ export const stats: TerminalCommand = {
     'An attempt is an answer: right (also /same), wrong or a start over (/nullify); postponing is not an attempt',
     'accuracy = right / all attempts; a card answered right after two wrong answers is 1 right and 2 wrong',
     'today is since midnight, 7 days is today and the six days before it',
-    'It also says how many cards are leeches (put aside after 8 start-overs)',
+    'It also says how many cards are leeches (tagged after 8 start-overs)',
     '-c (or --calendar) draws vertical bars: X is the day, the month or the hour, Y is how many were repeated, scaled to the biggest bar in steps of 1, 2, 5, 10, 20, 50 ...; a day with data is at least one block high',
     'repeated = right + wrong + fail: the answers of the review log, a card answered three times counts three; postponing is not repeated, it is only counted apart in the total line under the chart',
     'Without a date -c is the current month; -y is the current year; -t is today; -d:MM.YYYY (or --date:MM.YYYY) is a month, -d:YYYY (or -y -d:YYYY) a year, -d:DD.MM.YYYY a day: the value is after a colon. The days are local days',
@@ -514,12 +514,11 @@ export const stats: TerminalCommand = {
       ['l', 'r', 'r', 'r', 'r', 'r', 'r']
     );
     const leeches = cards.filter(({ card }) => card.spec.tags?.includes(LEECH_TAG)).length;
-    const aside = cards.filter(({ card }) => card.spec.suspended).length;
     ctx.out(
       [
         ...table,
         '',
-        `${cards.length} card${cards.length === 1 ? '' : 's'}, ${leeches} leech${leeches === 1 ? '' : 'es'}, ${aside} put aside`,
+        `${cards.length} card${cards.length === 1 ? '' : 's'}, ${leeches} leech${leeches === 1 ? '' : 'es'}`,
         '',
         CALENDAR_HINT,
       ].join('\n')
@@ -551,7 +550,7 @@ export const status: TerminalCommand = {
   notes: [
     'Next: due now when something is due, else in dd:hh:mm to the nearest card',
     'Today (the local day) counts reviewed = right (also /same) + fail (/nullify). wrong is not shown: it is not a state of a card; postponed is not a review, it is counted apart',
-    'Due is next <= now, the cards put aside (suspended) are not due and not counted in the power, as in queue and ask',
+    'Due is next <= now; every card of the path counts, in the power too',
     'Power of a card is its rest (next - prev); a new card has none. integrity = (total power - power of the due cards) / total power, 100% when there is no power. 20 cards of 5 h with 2 due: at risk 10 h, integrity 90%',
     'The bars are 10 characters wide: ▰ filled, ▱ empty; a share above 0 fills at least one, below 100% leaves at least one empty',
   ],

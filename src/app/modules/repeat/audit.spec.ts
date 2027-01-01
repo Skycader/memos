@@ -4,7 +4,7 @@ import { DAY } from './schedule';
 describe('audit', () => {
   const NOW = 1_000_000_000_000;
   /** a card that rests `rest` days, due in `left` days (negative: already due) */
-  const card = (id: string, rest: number, left: number, extra: { suspended?: boolean; review?: number } = {}) => ({
+  const card = (id: string, rest: number, left: number, extra: { review?: number } = {}) => ({
     card: { id, prev: NOW + left * DAY - rest * DAY, next: NOW + left * DAY, spec: extra },
   });
 
@@ -58,19 +58,13 @@ describe('audit', () => {
   });
 
   describe('candidates', () => {
-    it('are only the cards that are not due, and not put aside', () => {
-      const items = [
-        card('due', 1, -1),
-        card('now', 1, 0),
-        card('far', 300, 290),
-        card('aside', 300, 290, { suspended: true }),
-        card('soon', 1, 1),
-      ];
+    it('are only the cards that are not due', () => {
+      const items = [card('due', 1, -1), card('now', 1, 0), card('far', 300, 290), card('soon', 1, 1)];
       expect(auditCandidates(items, NOW).map(({ card }) => card.id)).toEqual(['far', 'soon']);
     });
 
     it('none: nothing is chosen, in either way', () => {
-      const items = [card('due', 1, -1), card('aside', 5, 5, { suspended: true })];
+      const items = [card('due', 1, -1), card('now', 5, 0)];
       expect(chooseAudit(items, NOW, { max: false, count: 3 })).toEqual([]);
       expect(chooseAudit(items, NOW, { max: true, count: 3 })).toEqual([]);
       expect(chooseAudit([], NOW, { max: false, count: 1 })).toEqual([]);

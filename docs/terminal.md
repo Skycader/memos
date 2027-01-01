@@ -184,12 +184,11 @@ aB3x  Un chat   A cat        due
   | `max` | Rest cap (`maxInterval`); after a right answer the rest will not grow past it; `-` = not set. |
   | `coef` | Own rest growth multiplier instead of the default `2`; `-` = not set. |
   | `laps` | Number of right answers. |
-  | `fails` | Number of fails (wrong answer / `/nullify` / `/forgot`); on the 8th fail the card becomes a leech and is suspended (`aside=yes`). |
+  | `fails` | Number of fails (wrong answer / `/nullify` / `/forgot`); on the 8th fail the card gets the tag `leech` (it stays in the queue). |
   | `rev` | Number of early auditor checks via `ask -r` (the card's `spec.review` counter). |
   | `best` | Longest rest the card ever reached (`maxReached`); never decreases. |
   | `tags` | Card tags. |
   | `tip` | Hint shown by `/tip` in `ask`. |
-  | `aside` | Whether the card is set aside (`yes` = suspended, excluded from queue/`ask`/`status`); `-` = no. |
 
   `-` means "not set". It combines with the rest: `ls c full 2`. The hint of the next page keeps the filter, `full`, `--all`, `--sort:`, `--tags:` and the size.
 - **The directories are always all of them**, with no limit. **The cards are cut**: a page is 10 cards by default; `ls --page:2`
@@ -263,7 +262,7 @@ there is no command to edit it, and `null` does not touch it. `laps`, `fails` an
 **`stats [path]`** reads the log of the cards under the path and prints a table for `today` (since midnight), `7 days` and
 `all`: right, wrong, fail, accuracy, postponed, and how many answers were given after a tip (columns `period right wrong fail accuracy postponed tip`). An attempt is
 an answer (right, wrong or a start over); `accuracy = right / attempts`, and postponing is not an attempt. The last line
-counts the cards, the leeches and the cards put aside. Code: `repeat/stats.ts` (pure).
+counts the cards and the leeches. Code: `repeat/stats.ts` (pure).
 **`show <card id>`** prints one card as a block (`services/card-view.ts`, pure): every side whole, never cut, with its name and role
 (`[answer]`, `[question only]`), then `next`, `rest` and the fields. A table cuts a long side with `…`; the width of a side in the `ls`
 and `find` tables now follows the width of the screen (`ShellService.columns`, measured by the view in characters before a command
@@ -272,8 +271,8 @@ runs, `CommandContext.columns`): the sides share what the other columns leave, n
 **`status [path]`** is a compact dashboard of the deck under the path (`repeat/status.ts`, pure: `statusOf` counts, `renderStatus`
 makes the lines, the command only reads and prints). Icons `⏰︎` (next), `☰` (today), `⌛︎` (due), `⬢` (integrity), `⬟` (children), `❐` (cards), all monochrome (`⌛︎` has the text selector `U+FE0E`); bars of 10 characters (`▰` / `▱`).
 **Reviewed** here is `right + same + fail`: `wrong` is not shown and not counted (it is not a state of a card), `postpone` is counted apart.
-Due is `next <= now` without the cards put aside, as in `queue`. Integrity is `(totalPower - atRiskPower) / totalPower`, the power of a
-card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. The line under Today counts the cards left today: due now plus the active ones that become due before 23:59:59.999 of the local day (`endOfDay`). **Children** are the active cards with a rest under `CHILD_INTERVAL_MS` (10 h, a constant, no flag), with the share of the scope and the weakest card (`weakestOf`: the shortest rest, then more fails, then older `born`, then the id). No scheduler rule is
+Due is `next <= now`; every card of the scope counts. Integrity is `(totalPower - atRiskPower) / totalPower`, the power of a
+card is `intervalOf` (next - prev), 100% when there is no power; while something is at risk the percent is at most 99. The line under Today counts the cards left today: due now plus the cards that become due before 23:59:59.999 of the local day (`endOfDay`). **Children** are the cards with a rest under `CHILD_INTERVAL_MS` (10 h, a constant, no flag), with the share of the scope and the weakest card (`weakestOf`: the shortest rest, then more fails, then older `born`, then the id). No scheduler rule is
 changed. A flag or two paths are an error; Tab completes a directory.
 
 **`stats -c` / `stats --calendar`** is the calendar view of the same log (`repeat/calendar.ts`, pure: it makes the lines, the command
@@ -310,7 +309,7 @@ Code: `repeat/schedule.ts` (`sidePairs`, `planRound`), `repeat/meta.ts` (`tally`
 `ask -r [--max[:N]] [--count:N] [path]` checks cards (`-r`, `--random` and `--review` are one flag; the old `ask r` and `ask random` are errors that say `ask -r`) that are **not due**: the blind spot of `ask`. With the plain rule `age * coef` a card
 recalled after 150 days rests 300; if it is forgotten after 10, `ask` finds out 290 days late. `ask -r` pulls such a card
 out of the right part of the queue. It takes only the cards under the path (the current directory by default) with
-`next > now` that are not put aside (`suspended`); the due ones stay with `ask`. Nothing to audit is not an error
+`next > now`; the due ones stay with `ask`. Nothing to audit is not an error
 (`Nothing to audit now`). It is the same screen as `ask` (a chip says `audit`), with `/postpone`, `/nullify`, `/same`,
 `/tip`, `/help`, `/exit`.
 
@@ -330,11 +329,11 @@ out of the right part of the queue. It takes only the cards under the path (the 
 There is no timestamp, cooldown or second schedule, and no new kind in the log. Code: `repeat/audit.ts` (pure),
 `repeat/meta.ts` (`tally`: `audit`, `right`, `fail`), `terminal/commands/repeat.ts`.
 
-**Leeches.** A card that lost its rest down to zero `LEECH_FAILS` (8) times is a leech: it gets the tag `leech` and is
-**put aside** (`spec.suspended`): `ask` and `queue` skip it (`queue` says how many are put aside), `ls full` shows `yes` under
-`aside`, `find --tags:leech` finds it. What to do with it: rewrite it, remove it, or take it back with `edit <id> suspended:no`
-(and `suspended:yes` puts any card aside by hand). A card that already has the tag is not put aside again, so a card you
-took back stays in the queue. Counted by `fails`, that is by `/nullify` in `ask`; a wrong answer is not a fail.
+**Leeches.** A card that lost its rest down to zero `LEECH_FAILS` (8) times is a leech: it gets **only the tag** `leech` and stays in the queue with its schedule
+(`find --tags:leech` finds it). A card cannot be switched off (the old `suspended` state was removed by the owner on
+2027-01-01; `spec.suspended` in an old base or file is ignored and never written again): to see it less, lower its
+`priority` or postpone it (`edit <id> next:...`, `/postpone`), or rewrite or remove it. The tag is put once. Counted by
+`fails`, that is by `/nullify` in `ask`; a wrong answer is not a fail.
 
 ### Meta fields of a card
 

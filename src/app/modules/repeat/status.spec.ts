@@ -17,10 +17,15 @@ import {
 describe('status', () => {
   const now = new Date(2026, 2, 22, 12, 0).getTime();
   /** a card that rested `rest` ms and is due in `due` ms (negative: it is due already) */
-  const card = (rest: number, due: number, suspended = false): StatusCard => ({
+  const card = (rest: number, due: number): StatusCard => ({
     prev: now + due - rest,
     next: now + due,
-    spec: suspended ? { suspended } : {},
+    spec: {},
+  });
+  /** a card of an old base: it still has the dead key spec.suspended, which nothing reads */
+  const legacy = (rest: number, due: number): StatusCard => ({
+    ...card(rest, due),
+    spec: { suspended: true } as StatusCard['spec'],
   });
   const cards = (count: number, rest: number, due: number) => Array.from({ length: count }, () => card(rest, due));
   const review = (kind: ReviewKind, at: number): Review => ({ card: 'c1', at, kind, rest: 0, tip: false });
@@ -78,13 +83,12 @@ describe('status', () => {
       expect(integrityOf({ totalPower: 1000 * HOUR, atRiskPower: 0 })).toBe(100);
     });
 
-    it('cards put aside are not due and have no power', () => {
-      const found = statusOf([card(5 * HOUR, -HOUR, true), card(5 * HOUR, HOUR)], [], now);
+    it('a card with an old spec.suspended is a normal card: due, with power', () => {
+      const found = statusOf([legacy(5 * HOUR, -HOUR), card(5 * HOUR, HOUR)], [], now);
       expect(found.total).toBe(2);
-      expect(found.due).toBe(0);
-      expect(found.totalPower).toBe(5 * HOUR);
-      expect(found.atRiskPower).toBe(0);
-      expect(found.nextAt).toBe(now + HOUR);
+      expect(found.due).toBe(1);
+      expect(found.totalPower).toBe(10 * HOUR);
+      expect(found.atRiskPower).toBe(5 * HOUR);
     });
 
     it('a card due exactly now is due', () => {
@@ -164,11 +168,11 @@ describe('status', () => {
       expect(statusOf([card(HOUR, 0)], [], now).laterToday).toBe(0);
     });
 
-    it('cards put aside are not counted, due or not', () => {
-      const found = statusOf([card(HOUR, -MINUTE, true), card(HOUR, HOUR, true), card(HOUR, 2 * HOUR)], [], now);
-      expect(found.due).toBe(0);
-      expect(found.laterToday).toBe(1);
-      expect(renderStatus('/', found, now).join('\n')).toContain('❐ 1 card left today (0 due now, 1 later)');
+    it('cards with an old spec.suspended are counted, due or not', () => {
+      const found = statusOf([legacy(HOUR, -MINUTE), legacy(HOUR, HOUR), card(HOUR, 2 * HOUR)], [], now);
+      expect(found.due).toBe(1);
+      expect(found.laterToday).toBe(2);
+      expect(renderStatus('/', found, now).join('\n')).toContain('❐ 3 cards left today (1 due now, 2 later)');
     });
 
     it('an empty scope is 0 cards left today, no NaN', () => {
@@ -181,11 +185,11 @@ describe('status', () => {
   });
 
   describe('children and the weakest card', () => {
-    const named = (id: string, rest: number, fails = 0, born?: number, suspended = false): StatusCard => ({
+    const named = (id: string, rest: number, fails = 0, born?: number): StatusCard => ({
       id,
       prev: now - rest,
       next: now,
-      spec: { fails, ...(born === undefined ? {} : { born }), ...(suspended ? { suspended } : {}) },
+      spec: { fails, ...(born === undefined ? {} : { born }) },
     });
 
     it('the threshold is 10 h, named; exactly 10 h is not a child', () => {
@@ -198,10 +202,11 @@ describe('status', () => {
       expect(found.children).toBe(2);
     });
 
-    it('a card put aside is not a child and is never the weakest', () => {
-      const found = statusOf([named('a', 0, 9, 1, true), named('b', 5 * HOUR)], [], now);
-      expect(found.children).toBe(1);
-      expect(found.weakest?.id).toBe('b');
+    it('a card with an old spec.suspended counts like any card: a child, and the weakest', () => {
+      const old = { ...named('a', 0, 9, 1), spec: { fails: 9, born: 1, suspended: true } as StatusCard['spec'] };
+      const found = statusOf([old, named('b', 5 * HOUR)], [], now);
+      expect(found.children).toBe(2);
+      expect(found.weakest?.id).toBe('a');
     });
 
     it('weakest: the shortest rest; with equal rests more fails, then the older, then the id', () => {
@@ -232,15 +237,13 @@ describe('status', () => {
       expect(lines.join('\n')).toContain('▱▱▱▱▱▱▱▱▱▱ 0%  weakest: w 01:06:00 (0 fails)');
     });
 
-    it('no cards, or none active: 0 / 0, no weakest, no NaN', () => {
-      for (const list of [[], [named('s', 0, 0, 1, true)]]) {
-        const found = statusOf(list, [], now);
-        expect(found.children).toBe(0);
-        expect(found.weakest).toBeUndefined();
-        const text = renderStatus('/', found, now).join('\n');
-        expect(text).not.toContain('weakest');
-        expect(text).not.toContain('NaN');
-      }
+    it('no cards: 0 / 0, no weakest, no NaN', () => {
+      const found = statusOf([], [], now);
+      expect(found.children).toBe(0);
+      expect(found.weakest).toBeUndefined();
+      const text = renderStatus('/', found, now).join('\n');
+      expect(text).not.toContain('weakest');
+      expect(text).not.toContain('NaN');
       expect(renderStatus('/', statusOf([], [], now), now).join('\n')).toContain('⬟ Children   0 / 0 cards (rest < 10h)');
     });
 

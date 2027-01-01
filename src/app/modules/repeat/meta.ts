@@ -117,27 +117,16 @@ export interface MetaEdit {
   /** the text of the tip; null (typed as nothing) takes it away */
   tip?: string | null;
   tags?: TagsEdit;
-  /** true puts the card aside (out of the queue), false takes it back */
-  suspended?: boolean;
-}
-
-/**
- * `suspended:yes` / `no` (also on, off, true, false, 1, 0); nothing is not a value
- * @throws Error on anything else
- */
-export function parseSuspended(text: string): boolean {
-  const value = text.trim().toLowerCase();
-  if (['yes', 'on', 'true', '1'].includes(value)) return true;
-  if (['no', 'off', 'false', '0'].includes(value)) return false;
-  throw new Error(`suspended: is yes or no, not "${text}"`);
 }
 
 /**
  * The spec after the edit. A field that is taken away, or an empty list of tags, is not kept
- * at all, so a card without settings looks as it did before
+ * at all, so a card without settings looks as it did before. A legacy `suspended` key of an old
+ * card is not a field any more: it is dropped here
  */
 export function applyMeta(spec: CardSPEC, edit: MetaEdit): CardSPEC {
   const next: CardSPEC = { ...spec };
+  delete (next as unknown as Record<string, unknown>)['suspended'];
   const put = <K extends 'maxInterval' | 'coef' | 'tip'>(key: K, value: CardSPEC[K] | null | undefined) => {
     if (value === undefined) return;
     if (value === null) delete next[key];
@@ -151,20 +140,16 @@ export function applyMeta(spec: CardSPEC, edit: MetaEdit): CardSPEC {
     if (tags.length > 0) next.tags = tags;
     else delete next.tags;
   }
-  if (edit.suspended === true) next.suspended = true;
-  else if (edit.suspended === false) delete next.suspended;
   return next;
 }
 
 /**
- * A card that failed LEECH_FAILS times (or more) becomes a leech: it gets the tag `leech` and is
- * put aside (`suspended`), so it stops taking the time of the queue until the user rewrites it,
- * removes it or takes it back (`edit <id> suspended:no`). A card that already has the tag is not
- * put aside again: whoever took it back keeps it in the queue
+ * A card that failed LEECH_FAILS times (or more) becomes a leech: it only gets the tag `leech`.
+ * It stays in the queue with its schedule; to ease it, lower its priority or postpone it
  */
 export function markLeech(spec: CardSPEC): CardSPEC {
   if ((spec.fails ?? 0) < LEECH_FAILS || spec.tags?.includes(LEECH_TAG)) return spec;
-  return { ...spec, tags: applyTags(spec.tags, { add: [LEECH_TAG] }), suspended: true };
+  return { ...spec, tags: applyTags(spec.tags, { add: [LEECH_TAG] }) };
 }
 
 /**

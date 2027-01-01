@@ -74,14 +74,14 @@ export function effectivePriority(
 }
 
 /**
- * The cards due now (`next <= now`), without those put aside (`spec.suspended`), in the order of study: the higher priority first, then the
+ * The cards due now (`next <= now`) in the order of study: the higher priority first, then the
  * most needed, then by id, so the order never depends on how the database returned the cards
  * @param priorities effective priorities of the directories (see directoryPriorities); without
  * them every card has the priority 0 unless it sets its own
  */
 export function dueOrder<
   T extends {
-    card: Schedule & { id: string; owner?: string; priority?: number; spec?: { suspended?: boolean } };
+    card: Schedule & { id: string; owner?: string; priority?: number };
   },
 >(
   items: T[],
@@ -90,7 +90,7 @@ export function dueOrder<
 ): T[] {
   const rank = ({ card }: T) => effectivePriority({ owner: card.owner ?? '', priority: card.priority }, priorities);
   return items
-    .filter(({ card }) => card.next <= now && !card.spec?.suspended)
+    .filter(({ card }) => card.next <= now)
     .sort(
       (a, b) =>
         rank(b) - rank(a) ||

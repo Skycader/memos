@@ -9,7 +9,7 @@ import { Schedule } from './schedule';
  */
 
 /** what the auditor needs of a card */
-export type Auditable = Schedule & { id: string; spec: { suspended?: boolean; review?: number } };
+export type Auditable = Schedule & { id: string; spec: { review?: number } };
 
 /** the flags that turn `ask` into the auditor: the same thing, three names */
 export const AUDIT_FLAGS = ['-r', '--random', '--review'];
@@ -84,9 +84,9 @@ export function parseAsk(args: string[]): AskArgs {
   return result;
 }
 
-/** the cards that may be audited: not due yet (`next > now`) and not put aside */
+/** the cards that may be audited: not due yet (`next > now`) */
 export function auditCandidates<T extends { card: Auditable }>(items: T[], now: number): T[] {
-  return items.filter(({ card }) => card.next > now && !card.spec.suspended);
+  return items.filter(({ card }) => card.next > now);
 }
 
 /** the longest rest first (`next - prev`), then the fewest audits (`review`), then by id */

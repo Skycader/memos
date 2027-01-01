@@ -39,7 +39,7 @@ describe('card-view: show <id>', () => {
 
   it('tells when the card comes back and its fields', () => {
     const text = cardBlock(
-      card({ priority: 5 }, { maxInterval: HOUR, coef: 1.5, laps: 3, fails: 1, tags: ['food'], tip: 'a tip', suspended: true }),
+      card({ priority: 5 }, { maxInterval: HOUR, coef: 1.5, laps: 3, fails: 1, tags: ['food'], tip: 'a tip' }),
       ['A', 'B'],
       '/x',
       NOW
@@ -53,7 +53,7 @@ describe('card-view: show <id>', () => {
     expect(text).toMatch(/fails\s+1/);
     expect(text).toMatch(/tags\s+food/);
     expect(text).toMatch(/tip\s+a tip/);
-    expect(text).toMatch(/aside\s+yes/);
+    expect(text).not.toMatch(/\baside\b/);
     expect(cardBlock(card({ next: NOW - 1 }), ['A', 'B'], '/x', NOW).join('\n')).toMatch(/next\s+due/);
   });
 

@@ -91,7 +91,6 @@ describe('ls-sort', () => {
         card('x3', 100, 10, { owner: 'high' }),
         card('x4', 24, -1),
         card('x5', 24, 1, { owner: 'low' }),
-        { ...card('x6', 24, 6, { owner: 'low' }), spec: { suspended: true } },
       ];
       const priorities = new Map([
         ['high', 30],
@@ -105,7 +104,7 @@ describe('ls-sort', () => {
       const sorted = ids(sortCards(cards, NOW, parseSort('queue'), priorities));
       /** the high priority first although x2 is more rotten; the due ones are those of ask; the rest by `next` */
       expect(sorted.split(',').slice(0, asked.length)).toEqual(asked);
-      expect(sorted).toBe('x3,x2,x5,x6,x4,x1');
+      expect(sorted).toBe('x3,x2,x5,x4,x1');
       expect(ids(sortCards(cards, NOW, parseSort('queue:asc'), priorities))).toBe(sorted);
     });
   });

@@ -191,7 +191,7 @@ describe('meta', () => {
       it('the eighth fail after audits is a leech and review is 0', () => {
         const after = tally(spec({ review: 2, fails: 7 }), 'fail');
         expect(after.fails).toBe(8);
-        expect(after.suspended).toBeTrue();
+        expect('suspended' in after).toBeFalse();
         expect(after.tags).toContain('leech');
         expect('review' in after).toBeFalse();
       });
@@ -233,9 +233,9 @@ describe('meta', () => {
         expect(tally(before, result, HOUR).born).toBe(BORN);
     });
 
-    it('a leech keeps born when it is put aside', () => {
+    it('a leech keeps born when it is tagged', () => {
       const leech = tally(spec({ born: BORN, fails: 7 }), 'fail');
-      expect(leech.suspended).toBeTrue();
+      expect(leech.tags).toContain('leech');
       expect(leech.born).toBe(BORN);
       expect(markLeech(spec({ born: BORN, fails: 9 })).born).toBe(BORN);
     });
@@ -247,7 +247,6 @@ describe('meta', () => {
         tip: null,
         maxInterval: null,
         tags: { set: [] },
-        suspended: true,
       });
       expect(edited.born).toBe(BORN);
       expect(applyMeta(before, { coef: 1.5 }).born).toBe(BORN);

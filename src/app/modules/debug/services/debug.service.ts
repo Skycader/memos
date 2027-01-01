@@ -2399,11 +2399,12 @@ export class DebugService {
         const otherRow = fullRows.find((line) => line.startsWith(otherCard.id)) ?? '';
         check(
           'ls full: the table of cards has rest, prio, max, coef, laps, fails, best, tags and tip; f is the same',
-          /\bprio\s+max\s+coef\s+laps\s+fails\s+rev\s+best\s+tags\s+tip\s+aside$/.test(fullHead) &&
+          /\bprio\s+max\s+coef\s+laps\s+fails\s+rev\s+best\s+tags\s+tip$/.test(fullHead) &&
+            !/\baside\b/.test(fullHead) &&
             /\b7\s+01:00:00\s+1\.5\s+\d+\s+1\s+0\s/.test(fullRow) &&
             fullRow.includes('food,night') &&
-            /a tip\s+-$/.test(fullRow) &&
-            /-\s+-\s+-\s+0\s+0\s+0\s+-\s+(food|-)\s+-\s+-$/.test(otherRow) &&
+            /a tip$/.test(fullRow) &&
+            /-\s+-\s+-\s+0\s+0\s+0\s+-\s+(food|-)\s+-$/.test(otherRow) &&
             lsShort === lsFull,
           lsFull
         );
@@ -2716,9 +2717,9 @@ export class DebugService {
         await shell.capture('ask -r AudDir', ['/nullify']);
         const audLeech = await audGet(audA);
         check(
-          'ask -r: the eighth fail is a leech: tagged, put aside, review 0',
+          'ask -r: the eighth fail is a leech: tagged only, review 0',
           audLeech.spec.fails === 8 &&
-            audLeech.spec.suspended === true &&
+            !('suspended' in audLeech.spec) &&
             audLeech.spec.tags?.includes('leech') === true &&
             !('review' in audLeech.spec),
           JSON.stringify(audLeech.spec)
@@ -2740,12 +2741,24 @@ export class DebugService {
           oldR.err + oldRandom.err + longFlag.err + reviewFlag.err + maxAlone.err + maxEquals.err
         );
         await db.card.update(audA.id as any, { prev: audNow - 10 * audDay, next: audNow + 290 * audDay });
+        /** the leech is a normal card that is due (a fail), so it is not audited; the other card is far away, so it is */
+        await db.card.update(audB.id as any, { prev: audNow - 10 * audDay, next: audNow + 290 * audDay });
+        await db.card.update(audA.id as any, { spec: { ...audLeech.spec }, prev: audNow, next: audNow - 1000 });
+        const audOnlyDue = await shell.capture('ask -r AudDir', ['/exit']);
+        check(
+          'ask -r: a leech that is due is not audited (it is in ask); the other card is',
+          audOnlyDue.err === '' && !audOnlyDue.out.includes('Nothing to audit now'),
+          audOnlyDue.out + audOnlyDue.err
+        );
+        await db.card.update(audB.id as any, { prev: audNow, next: audNow - 1000 });
         const audAside = await shell.capture('ask -r AudDir', ['/exit']);
         check(
-          'ask -r: a card put aside is not audited; nothing to audit is not an error',
+          'ask -r: nothing to audit when every card is due is not an error',
           audAside.out.includes('Nothing to audit now') && audAside.err === '',
           audAside.out + audAside.err
         );
+        await db.card.update(audB.id as any, { prev: audNow, next: audNow + 5 * audDay });
+        await db.card.update(audA.id as any, { prev: audNow - 10 * audDay, next: audNow + 290 * audDay });
 
         /** the official ask and null clear review; B is put far away so only A is due */
         await db.card.update(audB.id as any, { prev: audNow, next: audNow + 5 * audDay });
@@ -2796,11 +2809,12 @@ export class DebugService {
             /^all\s+2\s+1\s+0\s+67%\s+1\s+1$/.test(row('all')) &&
             /^today\s+2\s+1/.test(row('today')) &&
             /^7 days\s+2\s+1/.test(row('7 days')) &&
-            logStats.includes('1 card, 0 leeches, 0 put aside'),
+            logStats.includes('1 card, 0 leeches') &&
+            !logStats.includes('put aside'),
           logStats
         );
 
-        /** a leech: the 8th start-over tags the card and puts it aside */
+        /** a leech: the 8th start-over tags the card, it stays in the queue */
         for (let i = 1; i <= 7; i++)
           await this.core.record(logCard.id, 'fail', { prev: Date.now(), next: Date.now() });
         const beforeLeech = ((await db.card.get(logCard.id as any)) as Card).spec;
@@ -2808,17 +2822,17 @@ export class DebugService {
         const eighth = await logAsk(['/nullify']);
         const leech = (await db.card.get(logCard.id as any)) as Card;
         check(
-          'leech: seven fails are only counted; the eighth tags the card leech and puts it aside, and says so',
+          'leech: seven fails are only counted; the eighth tags the card leech (only a tag, no suspended), and says so',
           beforeLeech.fails === 7 &&
-            beforeLeech.suspended === undefined &&
+            !beforeLeech.tags?.includes('leech') &&
             leech.spec.fails === 8 &&
-            leech.spec.suspended === true &&
+            !('suspended' in leech.spec) &&
             leech.spec.tags?.includes('leech') === true &&
             eighth.out.includes('leech'),
           JSON.stringify(leech.spec) + eighth.out
         );
 
-        const asideAsk = await logAsk([]);
+        const asideAsk = await logAsk(['/exit']);
         const asideQueue = await run('queue LogDir');
         const asideFind = await run('find --tags:leech');
         /** stats -c: the calendar of the review log as vertical bars: a month by days, a year by months, a day by hours */
@@ -2951,35 +2965,45 @@ export class DebugService {
         );
         const asideStats = (await run('stats LogDir')).out;
         check(
-          'leech: a card put aside is not asked and not in the queue; find --tags:leech finds it; stats counts it',
-          asideAsk.out.includes('Nothing to repeat') &&
-            asideQueue.out.includes('due: 0') &&
-            asideQueue.out.includes('put aside') &&
+          'leech: a leech stays in ask and in the queue; find --tags:leech finds it; stats counts it, nothing is put aside',
+          asideAsk.out.includes('[LogDir]') &&
+            !asideAsk.out.includes('Nothing to repeat') &&
+            asideQueue.out.includes('due: 1') &&
+            !asideQueue.out.includes('put aside') &&
             asideFind.out.includes(logCard.id) &&
-            asideStats.includes('1 leech, 1 put aside'),
+            asideStats.includes('1 leech') &&
+            !asideStats.includes('put aside'),
           asideAsk.out + asideQueue.out + asideFind.out + asideStats
         );
 
         await run('cd LogDir');
         const lsAside = (await run('ls c full')).out;
         await run('cd ..');
-        const takeBack = await run(`edit ${logCard.id} suspended:no`);
-        const backAsk = await logAsk(['/exit']);
+        const editSuspended = await run(`edit ${logCard.id} suspended:yes`);
         check(
-          'leech: edit suspended:no takes it back into the queue; ls full shows it was put aside',
-          /\baside\b/.test(lsAside) &&
-            takeBack.out.includes('suspended: yes -> no') &&
-            ((await db.card.get(logCard.id as any)) as Card).spec.suspended === undefined &&
-            backAsk.out.includes('[LogDir]') &&
-            (await run(`edit ${logCard.id} suspended:maybe`)).err.includes('yes or no'),
-          lsAside + takeBack.out + backAsk.out
+          'suspended is gone: edit suspended: is an error that changes nothing; ls full has no aside column',
+          !/\baside\b/.test(lsAside) &&
+            editSuspended.err !== '' &&
+            !('suspended' in ((await db.card.get(logCard.id as any)) as Card).spec),
+          lsAside + editSuspended.out + editSuspended.err
         );
+        /** an old card with spec.suspended (from an old base or csv) is a normal card: counted, asked, in the queue */
+        await db.card.update(logCard.id as any, {
+          spec: { ...((await db.card.get(logCard.id as any)) as Card).spec, suspended: true } as any,
+        });
         await logDue(60 * MIN);
+        const oldQueue = await run('queue LogDir');
+        const oldAsk = await logAsk(['/exit']);
+        check(
+          'old spec.suspended is ignored: the card is in the queue and in ask, as a normal one',
+          oldQueue.out.includes('due: 1') && oldAsk.out.includes('[LogDir]'),
+          oldQueue.out + oldAsk.out
+        );
         await logAsk(['/nullify']);
         const notAgain = ((await db.card.get(logCard.id as any)) as Card).spec;
         check(
-          'leech: a card that was taken back is not put aside again by its next fail',
-          notAgain.fails === 9 && notAgain.suspended === undefined,
+          'leech: the next fail is counted and the tag stays once, a card with an old suspended key keeps working',
+          notAgain.fails === 9 && notAgain.tags?.filter((tag) => tag === 'leech').length === 1,
           JSON.stringify(notAgain)
         );
 

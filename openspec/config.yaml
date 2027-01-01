@@ -21,8 +21,8 @@ context: |
   2->1, 2->3, 3->1, 3->2 for 3 sides; 1->2, 2->1 for 2), indexed by spec.round (default 0,
   never reset by null). Never use Math.random() for side selection. A wrong answer keeps the same
   pair; only a successful answer advances spec.round.
-  `ask -r` (= `--random` = `--review`; the words `ask r` / `ask random` are refused) is an independent auditor for cards outside the due queue (next > now,
-  not suspended): a correct answer leaves prev/next unchanged (never call succeed() there),
+  `ask -r` (= `--random` = `--review`; the words `ask r` / `ask random` are refused) is an independent auditor for cards outside the due queue (next > now):
+  a correct answer leaves prev/next unchanged (never call succeed() there),
   increments spec.review and spec.round but not laps; a fail is a standard fail (nullify, fails+1,
   leech, due at once) and resets spec.review to 0; an official successful repeat (right/same in
   ask) also resets spec.review to 0. `ask -r --max` ranks by interval (next - prev) desc, then
@@ -39,7 +39,10 @@ context: |
   (`-c -r -t -y -f --all --recursive --full --no-log --dry-run`); `--name=value` is an error that shows the colon form; old `ls 3:5`,
   `ls -s x`, `ask r`, `find -c X` are errors. Tags have no `#` and no `+`: `edit <id> tags:a,b` sets exactly these, `tags:-a,-b`
   takes out, `tags:` clears; `find --tags:a,b` and `ls --tags:a,b` look for cards with all of them (find: a text too, both must fit).
-  Card/directory DSL (`N:value`, `icon:`, `name:`, `next:`, `max:`, `coef:`, `priority:`, `suspended:`, `N:?`/`N:!`) is not CLI options.
+  Card/directory DSL (`N:value`, `icon:`, `name:`, `next:`, `max:`, `coef:`, `priority:`, `N:?`/`N:!`) is not CLI options.
+  `suspended` was removed completely (owner decision C6, 2027-01-01): no CardSPEC field, no `edit suspended:`, no `aside`
+  column; a leech (8 fails) only gets the tag `leech` and stays in the queue; `spec.suspended` in an old base or CSV is ignored
+  (the card is normal) and never written again; no Dexie version change.
   Directories are always shown in full with no cap. Cards are gathered recursively only at `/`,
   otherwise direct only. Sort before slicing; do not change table columns.
   `spec.born` is the birth of a card: unix ms, set once by CoreService.touch (the same `now` as
@@ -57,9 +60,9 @@ context: |
   tree under it (sides named Side 1, 2 ...), cut to a page. mkdir and touch answer with chips (📁 directory added / 🗃 card added,
   🏷 id); an error is one dark red chip: a white ! sign (src/assets/svg/warning.svg, from perk-tree, white by default, `color` paints it) and the reason in it.
   `ls` shows the icon of a directory in a column of its own (`id icon name sides`), `-` when it has none.
-  `status [path]` is a read-only dashboard (repeat/status.ts, pure; icons ⏰︎ ☰ ⌛︎ ⬢ ⬟ ❐, monochrome, no colour emoji): left today = due now + active cards with now < next <= endOfDay(now); Children = active cards with rest < CHILD_INTERVAL_MS (10h, constant, no flag) over the whole scope, with the weakest active card (shortest rest, then more fails, then older born, then id); due / total, next (due now or in dd:hh:mm), today reviewed
+  `status [path]` is a read-only dashboard (repeat/status.ts, pure; icons ⏰︎ ☰ ⌛︎ ⬢ ⬟ ❐, monochrome, no colour emoji): left today = due now + cards with now < next <= endOfDay(now); Children = cards with rest < CHILD_INTERVAL_MS (10h, constant, no flag) over the whole scope, with the weakest card (shortest rest, then more fails, then older born, then id); due / total, next (due now or in dd:hh:mm), today reviewed
   = right/same + fail (wrong is NOT shown or counted, postpone is apart), integrity = (totalPower - atRisk) / totalPower with
-  power = intervalOf(card), suspended cards are not due and have no power, 100% when no power; bars of 10 chars (▰▱), icons ⏰︎ ☰ ❐.
+  power = intervalOf(card) over all the cards of the scope, 100% when no power; bars of 10 chars (▰▱), icons ⏰︎ ☰ ❐.
   `stats -c|--calendar [-y | -t | -d:YYYY|MM.YYYY|DD.MM.YYYY] [path]` (`--date:` is the long `-d:`) is the calendar of the review log
   (repeat/calendar.ts) as VERTICAL ASCII HISTOGRAMS, no cal-like grid and no day table: a month by days (default), -y a year by
   months, -t / -d:DD.MM.YYYY a day by the hour. repeated = right + wrong + fail (the attempts of stats; postponing is not in a

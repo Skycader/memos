@@ -64,7 +64,7 @@ export function parseSort(text: string): LsSort {
 const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /** what the sorting reads of a card */
-export type Sortable = Schedule & { id: string; owner?: string; priority?: number; spec?: { suspended?: boolean } };
+export type Sortable = Schedule & { id: string; owner?: string; priority?: number };
 
 /**
  * The cards in the order asked for; equal cards go by id, so the order never depends on how the database

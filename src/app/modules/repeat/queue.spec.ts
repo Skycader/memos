@@ -16,14 +16,13 @@ describe('queue', () => {
     prev: number,
     next: number,
     contents = ['Q', 'A'],
-    qfields?: number[],
-    suspended?: boolean
+    qfields?: number[]
   ) => ({
     id,
     prev,
     next,
     contents,
-    spec: { qfields, suspended } as { qfields?: number[]; suspended?: boolean },
+    spec: { qfields } as { qfields?: number[] },
   });
 
   it('lists only the due cards, the most needed first', () => {
@@ -77,13 +76,10 @@ describe('queue', () => {
     expect(table).toContain('00:01:00');
   });
 
-  it('a card that is put aside (suspended) is never in the queue', () => {
-    const items = [
-      { card: make('a', NOW - 4 * HOUR, NOW - HOUR, ['Q', 'A'], undefined, true) },
-      { card: make('b', NOW - 4 * HOUR, NOW - HOUR, ['Q', 'A'], undefined, false) },
-      { card: make('c', NOW - 4 * HOUR, NOW - HOUR) },
-    ];
-    expect(dueOrder(items, NOW).map((item) => item.card.id)).toEqual(['b', 'c']);
+  it('an old spec.suspended is ignored: such a card is a normal due card', () => {
+    const old = { ...make('a', NOW - 4 * HOUR, NOW - HOUR), spec: { suspended: true } };
+    const items = [{ card: old }, { card: make('c', NOW - 4 * HOUR, NOW - HOUR) }];
+    expect(dueOrder(items, NOW).map((item) => item.card.id)).toEqual(['a', 'c']);
   });
 
   describe('priority', () => {
