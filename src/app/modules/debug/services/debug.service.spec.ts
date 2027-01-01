@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 
 import { ShellService } from '../../terminal/services/shell.service';
+import { exposeMemos } from '../../core/console-api';
 import { DebugService } from './debug.service';
 
 describe('DebugService', () => {
@@ -21,6 +22,8 @@ describe('DebugService', () => {
    */
   it('the self-test of the terminal passes: no failed checks', async () => {
     const shell = TestBed.inject(ShellService);
+    /** what AppComponent does at the start of the app: the self-test checks the global, it does not make it */
+    exposeMemos();
     /** the check of the line height reads the style of the terminal element, which Karma has not */
     const screen = document.createElement('div');
     screen.className = 'terminal';
@@ -148,6 +151,8 @@ describe('DebugService', () => {
       'clearlog --last-month / --range: the question counts the lines',
       'clearlog: the lines of this test are gone again',
       'tab: export completes --no-log, --log-only and --range:',
+      'window.memos: db is the app Dexie (directory, card, review), a chain returns the rows, Dexie and the helpers are there',
+      'window.memos: helpers.intervalOf and generationOf give what the core gives',
       'ask: /help lists /forgot, Tab completes it, the mode commands name it',
       'show <id>: every side whole (no dot dot dot), the name and the role of each side, the schedule; from any directory',
       'show: a directory id, no id, two ids and an unknown id are errors that say why',

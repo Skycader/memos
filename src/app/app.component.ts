@@ -1,4 +1,5 @@
 import { Component } from '@angular/core';
+import { exposeMemos } from './modules/core/console-api';
 import { CoreService } from './modules/core/services/core.service';
 import { FontService } from './modules/core/services/font.service';
 import { ThemeService } from './modules/core/services/theme.service';
@@ -20,7 +21,10 @@ export class AppComponent {
     private terminal: TerminalService,
     private theme: ThemeService,
     private font: FontService
-  ) {}
+  ) {
+    /** window.memos for the browser console and for agents: the Dexie of the app and its helpers (no-op on the server) */
+    exposeMemos();
+  }
 
   ngOnInit() {}
 }

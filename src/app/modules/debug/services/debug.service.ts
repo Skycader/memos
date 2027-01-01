@@ -2298,6 +2298,35 @@ export class DebugService {
           `${await tabOptions('export --')} | ${await tabOptions('clearlog --')}`
         );
 
+        /**
+         * window.memos (data-driver): the Dexie of the app and the helpers in the global scope, native chains only
+         */
+        const memos = (window as any).memos;
+        const viaGlobal = memos?.db
+          ? await memos.db.card.where('owner').equals(askDir).filter((card: Card) => card.id === askCard.id).toArray()
+          : [];
+        const viaSorted = memos?.db ? await memos.db.card.where('owner').equals(askDir).sortBy('next') : [];
+        check(
+          'window.memos: db is the app Dexie (directory, card, review), a chain returns the rows, Dexie and the helpers are there',
+          memos?.db === db &&
+            typeof memos.Dexie === 'function' &&
+            typeof memos.Dexie.liveQuery === 'function' &&
+            ['directory', 'card', 'review'].every((name) => typeof memos.db[name]?.where === 'function') &&
+            viaGlobal.length === 1 &&
+            viaGlobal[0].id === askCard.id &&
+            viaSorted.length === 1 &&
+            (await memos.db.card.where('owner').equals(askDir).count()) === 1,
+          JSON.stringify(Object.keys(memos ?? {}))
+        );
+        const nowCard = await cardNow();
+        check(
+          'window.memos: helpers.intervalOf and generationOf give what the core gives',
+          memos?.helpers?.intervalOf(nowCard) === rest(nowCard) &&
+            typeof memos.helpers.generationOf(rest(nowCard)) === 'number' &&
+            memos.helpers.formatSpan(60 * MIN) === '00:01:00' &&
+            typeof memos.helpers.rottenOf(nowCard, Date.now()) === 'number',
+          `${memos?.helpers?.intervalOf(nowCard)} / ${rest(nowCard)}`
+        );
         /** put the card back as the scenes after expect it: due now */
         await due(60 * MIN);
         check(

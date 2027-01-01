@@ -20,16 +20,20 @@ window.memos = {
   db,        // the same Dexie instance the app uses: db.directory, db.card, db.review
   Dexie,     // if a script wants Dexie utilities
   helpers: { // thin re-exports, no new logic
-    intervalOf, needOf, rottenOf, generationOf, formatSpan, ...,
+    intervalOf, ageOf, needOf, rottenOf, deltaOf, formatSpan, signedSpan, parseSpan,
+    generationsOf, daysText, bucketOf, generationOf, ...,
   },
 };
 ```
 
 - Setting it: in `AppComponent`/bootstrap or a small provider after the DB is ready (and in the
   server/SSR guard: `typeof window !== 'undefined'`).
-- Everything is Dexie's own API: `await memos.db.card.where('owner').equals('...').toArray()`,
+- Everything is Dexie's own API, e.g. `await memos.db.card.where('owner').equals('...').toArray()`,
   `await memos.db.card.filter(c => c.next <= Date.now()).toArray()`, `.sortBy('next')`,
-  `.reverse()`, `.limit(n)`, `db.card.where('next').below(now)`, `db.card.put(card)`, etc.
+  `.reverse()`, `.offset(n)`, `.limit(n)`. Indexed fields: `card.id`, `card.owner`; `review.card`,
+  `review.at`, `review.uid`; directories by `id`, `owner`, `title`, `[owner+title]`. `next`,
+  `prev`, `priority`, `spec` are NOT indexed: `where('next')`/`orderBy('next')` throw
+  `SchemaError` — use `filter`/`sortBy` for them. `db.card.put(card)` works for writes.
 - No new DSL, no SQL parser, no wrapping of queries: if Dexie can do it, a script calls Dexie.
 - Writing is possible through Dexie (owner: agents can twist the data however they want); the
   same rules as core services are not enforced by a wrapper — a script that writes must keep

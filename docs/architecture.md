@@ -53,6 +53,25 @@ Indexes over arrays (`fields`, `contents`) were dropped in v2: they were never s
 v3 adds the optional `priority` to `Directory` and `Card` (not indexed, so the stores are the same
 and no upgrade function is needed: a record without it means "inherit"). Old versions are never edited.
 v4 adds the `review` table (`++id, card, at`): the review log, see [terminal.md](terminal.md).
+v6 makes it `++id, card, at, &uid` (a unique portable id per line) and gives the lines a signed `delta`; see [exchange.md](exchange.md).
+
+## The console driver (`window.memos`)
+
+For scripts, the DevTools console and agents the app puts one object on `window` at its start (`AppComponent` calls
+`exposeMemos()` from `core/console-api.ts`; nothing happens on a server, where there is no `window`):
+
+```ts
+window.memos = { db, Dexie, helpers };
+```
+
+- `db` is **the same** Dexie instance the app uses (`db.directory`, `db.card`, `db.review`): every native chain works, for reading
+  and for writing. There is no SQL, no query language and no engine on top; Dexie is the driver. Only the indexes of the schema are
+  usable in `where` / `orderBy` (`card`: `id`, `owner`; `review`: `card`, `at`, `uid`); anything else (`next`, `prev`, `priority`,
+  `spec`) is read with `filter` / `sortBy`, which work in memory.
+- `Dexie` is the class (`Dexie.liveQuery`, ...), `helpers` are thin re-exports of the pure functions of `repeat/` (`intervalOf`, `needOf`,
+  `rottenOf`, `generationOf`, `formatSpan`, ...), with no logic of their own.
+- A write through it skips `CoreService`: no unique-title check, no review line. The script keeps the card shape (`spec`, `next`, `prev`).
+- Examples (waves by generation, the most rotten cards, a filter by tag or priority) are in [MEMOS.md](MEMOS.md#console-api).
 
 ## Settings
 
