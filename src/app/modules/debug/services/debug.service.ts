@@ -1960,6 +1960,55 @@ export class DebugService {
             !quiet.out.includes('Answer:'),
           forgot.out + forgot.err + quiet.out
         );
+        /**
+         * After /forgot the card stays: the gray hint is the whole right answer, it must be typed back (matches, as in
+         * ask). A wrong line stays on the same card; a retype writes no second line and leaves the schedule as /forgot
+         * made it; /exit leaves with the fail kept
+         */
+        const retypeAnswer = forgotCard.contents[1];
+        const retypeBase = async () => ({
+          log: await db.review.where('card').equals(askCard.id).count(),
+          card: await cardNow(),
+        });
+        await due(60 * MIN);
+        const retypeFrom = await retypeBase();
+        const retypeRight = await ask(['/forgot', 'definitely wrong', retypeAnswer.toUpperCase()]);
+        const retypeAfter = await retypeBase();
+        const retypeShown = retypeRight.out.split('\n').filter((line) => line.includes(`[type: ${retypeAnswer}]`)).length;
+        check(
+          'ask: after /forgot the card stays with the whole answer as the gray hint; a wrong retype keeps it, the right one (matches) closes it with one fail only',
+          retypeRight.err === '' &&
+            retypeShown === 2 &&
+            retypeRight.out.split('\n').filter((line) => line.startsWith('Answer: ')).length === 1 &&
+            retypeAfter.log === retypeFrom.log + 1 &&
+            retypeAfter.card.next === retypeAfter.card.prev &&
+            (retypeAfter.card.spec.fails ?? 0) === (retypeFrom.card.spec.fails ?? 0) + 1,
+          retypeRight.out + ` ${retypeFrom.log} ${retypeAfter.log}`
+        );
+        await due(60 * MIN);
+        const retypeSame = await retypeBase();
+        const retypeBlocked = await ask(['/forgot', '/same', '/postpone', '/nullify', retypeAnswer, 'done']);
+        const retypeBlockedAfter = await retypeBase();
+        check(
+          'ask: while the answer is being retyped /same, /postpone and /nullify are refused, nothing more is logged and the schedule stays',
+          retypeBlocked.err.split('Type the answer shown in gray').length === 4 &&
+            retypeBlockedAfter.log === retypeSame.log + 1 &&
+            retypeBlockedAfter.card.next === retypeBlockedAfter.card.prev &&
+            (retypeBlockedAfter.card.spec.fails ?? 0) === (retypeSame.card.spec.fails ?? 0) + 1,
+          retypeBlocked.out + retypeBlocked.err
+        );
+        await due(60 * MIN);
+        const retypeExit = await retypeBase();
+        const retypeLeft = await ask(['/forgot', 'wrong', '/exit']);
+        const retypeLeftAfter = await retypeBase();
+        check(
+          'ask: /exit while retyping leaves the mode, the fail stays, nothing more is logged',
+          retypeLeft.err === '' &&
+            retypeLeft.out.includes('moved') &&
+            retypeLeftAfter.log === retypeExit.log + 1 &&
+            (retypeLeftAfter.card.spec.fails ?? 0) === (retypeExit.card.spec.fails ?? 0) + 1,
+          retypeLeft.out + retypeLeft.err
+        );
         check(
           'ask: /help lists /forgot, Tab completes it, the mode commands name it',
           (await ask(['/help', 'done'])).out.includes('/forgot') && (await run('help ask')).out.includes('/forgot'),

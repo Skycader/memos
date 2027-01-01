@@ -78,7 +78,7 @@ context: |
   directories where a directory is, both only for edit, null and the first word of mv).
   `show <card id>` prints one card whole (services/card-view.ts: every side uncut, role [answer] / [question only], schedule and
   fields). ls/find card tables size the side columns by the screen width (ShellService.columns -> CommandContext.columns, 12 min,
-  28 when unknown), so `…` appears later. In ask, `/forgot` = `/nullify` (one fail) + prints `Answer: <side>` whole; `/nullify` stays quiet.
+  28 when unknown), so `…` appears later. In ask, `/forgot` = `/nullify` (one fail) + prints `Answer: <side>` whole and KEEPS the card in a retype state (CardView.hint = the whole answer, the gray placeholder of the empty input instead of the field name; the card closes only on `matches(input, answer)`; a wrong line stays silently; the retype writes no review row and does not touch the schedule; /same /postpone /nullify are refused meanwhile; /exit and Esc leave, the fail stays; no glow or animation); `/nullify` stays quiet and closes the card.
   `edit <card id> N:value`: the first character after N: is the role of the side (parseEditValue in sides.ts): `N:?` question
   only keeping the value, `N:!` a side to answer keeping the value, `N:?text` / `N:!text` set both, `N:??text` / `N:!!text` are the
   literal ?text / !text (answer side), plain `N:text` takes question only off, `N:` empties; a lone ? is a mark here (touch: a value).

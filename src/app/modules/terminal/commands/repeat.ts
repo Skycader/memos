@@ -36,7 +36,7 @@ const MODE_HELP = [
   'Type the answer and press Enter. Commands of the mode:',
   '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
   '  /nullify          start the card over, due at once',
-  '  /forgot           the same, and the right answer is shown, to remember it',
+  '  /forgot           the same, and then type the right answer back (it is the gray hint)',
   '  /same             a right answer, the rest is not made longer',
   '  /tip              the tip of the card, or the answer with letters hidden',
   '  /help             this list',
@@ -48,7 +48,7 @@ const AUDIT_HELP = [
   'Type the answer and press Enter. This card is not due yet, you are checking it. Commands of the mode:',
   '  /postpone [time]  move the next repeat later (10m, or 30m, 2h, 1d)',
   '  /nullify          start the card over, due at once (a fail)',
-  '  /forgot           the same, and the right answer is shown, to remember it',
+  '  /forgot           the same, and then type the right answer back (it is the gray hint)',
   '  /same             a right answer (the same as typing it)',
   '  /tip              the tip of the card, or the answer with letters hidden',
   '  /help             this list',
@@ -64,13 +64,16 @@ function viewOf(
   dir: Directory,
   round: { answer: number; shown: number[] },
   now: number,
-  audit = false
+  audit = false,
+  retype = false
 ): CardView {
   const name = (index: number) => dir.fields[index] ?? `Side ${index + 1}`;
   const need = needOf(card, now);
   return {
     shown: round.shown.map((index) => ({ name: name(index), value: card.contents[index] })),
     want: name(round.answer),
+    /** after /forgot the gray hint is the whole right answer, whole, never cut */
+    ...(retype ? { hint: card.contents[round.answer] } : {}),
     answer: card.contents[round.answer],
     dir: `${dir.icon} ${dir.title}`.trim(),
     rank: audit ? 'audit' : '',
@@ -118,6 +121,11 @@ async function askOne(
   let card = first;
   let tip = false;
   let misses = 0;
+  /**
+   * After `/forgot` (the fail is already written) the card stays until its right answer is typed back. That is a drill:
+   * no line of the log, no change of the schedule
+   */
+  let retype = false;
 
   /** a right answer of the auditor: the same schedule, one more early repeat and the next pair of sides */
   const confirm = async (at: number, how: { tip: boolean; at: number }): Promise<Outcome> => {
@@ -131,12 +139,26 @@ async function askOne(
 
   for (;;) {
     const at = Date.now();
-    const line = (await ctx.prompt(viewOf(card, dir, round, at, audit))).trim();
+    const line = (await ctx.prompt(viewOf(card, dir, round, at, audit, retype))).trim();
     if (line === '') continue;
-    if (LEAVE.includes(line.toLowerCase())) return { leave: true, misses };
+    /** leaving after /forgot keeps the fail that is written: the card counts as moved */
+    if (LEAVE.includes(line.toLowerCase())) return retype ? { leave: true, result: 'moved', misses } : { leave: true, misses };
     const how = { tip, at };
 
     try {
+      if (retype) {
+        /** only the answer, /help and /tip: whatever else would write the log or move the schedule a second time */
+        if (!line.startsWith('/')) {
+          /** right: the card is done; wrong: the same card and the same hint, nothing is written */
+          if (matches(line, card.contents[round.answer])) return { leave: false, result: 'moved', misses };
+          continue;
+        }
+        const word = line.split(/\s+/)[0].toLowerCase();
+        if (word !== '/help' && word !== '/tip') {
+          ctx.err('Type the answer shown in gray first (the card was started over), or /exit to leave');
+          continue;
+        }
+      }
       if (!line.startsWith('/')) {
         const answer = card.contents[round.answer];
         if (matches(line, answer)) {
@@ -188,6 +210,11 @@ async function askOne(
             { text: 'leech', kind: 'warn', icon: 'move' },
             { text: 'tagged after many fails: rewrite it, lower its priority or postpone it', kind: 'plain' },
           ]);
+        /** /forgot: the card stays, the right answer is to be typed back (the gray hint shows it) */
+        if (name === '/forgot') {
+          retype = true;
+          continue;
+        }
         return { leave: false, result: 'moved', misses };
       } else if (name === '/same') {
         if (audit) return await confirm(at, how);
@@ -375,7 +402,7 @@ export const ask: TerminalCommand = {
     'ask -r --max:3 French  # the 3 cards of French with the longest rest, the least audited first',
     'ask -r --count:5  # 5 random cards that are not due',
     '/postpone 60m  # inside: put this card off for an hour',
-    '/forgot  # inside: start the card over (a fail) and see the right answer, to remember it',
+    '/forgot  # inside: start the card over (a fail), then type the right answer back (it is the gray hint)',
     '/help  # inside: the commands of the mode',
     'exit  # inside: leave (done does the same)',
   ],
@@ -383,7 +410,8 @@ export const ask: TerminalCommand = {
     'The card shows the field and the directory, the side to translate, how much the card is ' +
       'needed (100% is as late as it was expected), how long it has lived (dd:hh:mm) and the commands',
     'A right answer makes the next rest twice the time the card stood since its last repeat (1.5 times after /tip): a card of 16 minutes comes back after 32; a wrong one only says how much of the right answer matches, the card stays and nothing is written',
-    '/postpone moves only the next repeat; /same is a right answer that keeps the rest as it was; /nullify starts the card over quietly, /forgot does the same (one fail) and prints the right answer whole, never cut',
+    '/postpone moves only the next repeat; /same is a right answer that keeps the rest as it was; /nullify starts the card over quietly, /forgot does the same (one fail) and prints the right answer whole, never cut, then the card stays until that answer is typed back',
+    'After /forgot the fail is already written and the card stays: the gray hint of the empty input is the whole right answer instead of the field name, and it has to be typed (the same forgiving check as an answer: case, spaces). A wrong line keeps the same card and the same hint; the retype writes no second line of the log and does not touch the schedule, /same, /postpone and /nullify are refused meanwhile; /help and /tip work, Esc or /exit leave (the fail stays)',
     'A side that is question only is always shown and never asked to be typed',
     'The side to type is never random: a card walks all ordered pairs of its sides, 1>2, 2>1 for two sides; 1>2, 1>3, 2>1, 2>3, 3>1, 3>2 for three (the side before > is shown, after it is typed). The place in the cycle is kept on the card (spec.round): it moves on only after a right answer (/same too), a wrong answer shows the same pair again, /postpone, /nullify and null keep it',
     'Letters are compared in any case, spaces around and between words do not count',

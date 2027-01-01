@@ -60,6 +60,11 @@ export interface CardView {
   shown: { name: string; value: string }[];
   /** the name of the field the user has to type: it is the hint of an empty input */
   want: string;
+  /**
+   * the gray hint of the empty input instead of `want`: after `/forgot` it is the whole right answer, to be typed back
+   * (the card stays until it is)
+   */
+  hint?: string;
   /** the right answer: the age chip fills as the typed text follows it (see progressOf) */
   answer: string;
   /** icon and title of the directory of the card */

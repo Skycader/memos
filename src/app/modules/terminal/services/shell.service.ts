@@ -101,6 +101,8 @@ export class ShellService {
         [
           `${names} [${card.dir}] [${card.rank || '...'}]`,
           ...card.shown.map((side) => side.value),
+          /** the gray hint of the empty input, when it is not the field name (after /forgot: the answer to type back) */
+          ...(card.hint !== undefined ? [`[type: ${card.hint}]`] : []),
           `[${card.need}] [${card.age}] [/help]`,
         ].join('\n')
       );

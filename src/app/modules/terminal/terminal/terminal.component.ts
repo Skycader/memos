@@ -108,8 +108,8 @@ export class TerminalComponent {
    * The rest is always gray
    */
   public get hint(): { rest: string; kind: 'abort' | 'word' } | null {
-    /** a card: the empty input tells which field to type */
-    if (this.shell.card) return this.input === '' ? { rest: this.shell.card.want, kind: 'abort' } : null;
+    /** a card: the empty input tells which field to type, or (after /forgot) the whole answer to type back */
+    if (this.shell.card) return this.input === '' ? { rest: this.shell.card.hint ?? this.shell.card.want, kind: 'abort' } : null;
     const word = this.shell.question?.word;
     if (!word) return null;
     const typed = this.input;

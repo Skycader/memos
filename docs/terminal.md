@@ -149,8 +149,10 @@ la maison
   shares with the right answer over the length of the answer (`Un` of `Un chat` is 2/7). A wrong
   letter drops the bar back; an answered card keeps the bar it had.
 - `exit` or `done` (with or without a `/`) and Esc leave. Tab completes `/commands`.
-- Commands: `/postpone [time]` (10m by default, moves only `next`), `/nullify`, `/forgot` (the same fail, and the right answer
-  is printed whole: `Answer: ...`), `/same` (a right answer with the growth of 1), `/tip`, `/help`. A wrong answer only says the percent that matches.
+- Commands: `/postpone [time]` (10m by default, moves only `next`), `/nullify`, `/forgot` (the same fail, the right answer
+  is printed whole: `Answer: ...`, and the card stays: the gray hint of the empty input becomes that whole answer and it has to be typed back
+  with the same forgiving `matches`; a wrong line keeps the card and the hint; the retype writes no second log line and does not touch the
+  schedule; `/same`, `/postpone` and `/nullify` are refused meanwhile; Esc and `/exit` leave, the fail stays), `/same` (a right answer with the growth of 1), `/tip`, `/help`. A wrong answer only says the percent that matches.
 - Rules and arithmetic are pure functions in `repeat/schedule.ts`, checked by Karma.
 
 ### Listing (`ls`)

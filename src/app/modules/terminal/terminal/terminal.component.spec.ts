@@ -23,6 +23,41 @@ describe('TerminalComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  describe('the gray hint of a card', () => {
+    const view = (extra: { hint?: string } = {}) => ({
+      shown: [{ name: 'Translation', value: 'Я здоров' }],
+      want: 'Original',
+      answer: 'Ich bin gesund',
+      dir: 'German',
+      rank: '',
+      need: '100%',
+      age: '00:00:00',
+      late: true,
+      commands: ['/help'],
+      ...extra,
+    });
+
+    afterEach(() => (TestBed.inject(ShellService).card = null));
+
+    it('the empty input shows the name of the field to type', () => {
+      TestBed.inject(ShellService).card = view();
+      component.input = '';
+      expect(component.hint).toEqual({ rest: 'Original', kind: 'abort' });
+    });
+
+    it('after /forgot the empty input shows the whole right answer, not the field name', () => {
+      TestBed.inject(ShellService).card = view({ hint: 'Ich bin gesund' });
+      component.input = '';
+      expect(component.hint).toEqual({ rest: 'Ich bin gesund', kind: 'abort' });
+    });
+
+    it('a typed text has no hint, with or without the answer hint', () => {
+      TestBed.inject(ShellService).card = view({ hint: 'Ich bin gesund' });
+      component.input = 'Ich';
+      expect(component.hint).toBeNull();
+    });
+  });
+
   describe('the path in the prompt', () => {
     const dir = (id: string, icon: string, title: string): Directory => ({ id, owner: '/', icon, title, fields: [] });
     const chips = () =>
