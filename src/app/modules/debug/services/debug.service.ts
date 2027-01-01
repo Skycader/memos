@@ -2961,8 +2961,56 @@ export class DebugService {
         );
         check(
           'status: an unknown flag or two paths are an error that says the usage',
-          stBad.every((message) => message.includes('Usage: status [path]')),
+          stBad.every((message) => message.includes('Usage: status [-f|--full] [path]')),
           stBad.join(' | ')
+        );
+        /** status -f / --full: the dashboard, then the full section (summary + horizontal histogram by steps) */
+        const stFull = (await run('status -f LogDir')).out;
+        const stFullLong = (await run('status --full LogDir')).out;
+        const stFullEmpty = (await run('status -f StEmpty')).out;
+        const stFullBad = [
+          (await run('status -f -x')).err,
+          (await run('status --terms')).err,
+          (await run('status -f LogDir StEmpty')).err,
+          (await run('status -f:1')).err,
+        ];
+        const stFullRows = stFull.split('\n').filter((line) => /[\u25b0\u25b1]{20}/.test(line));
+        check(
+          'status -f: the usual dashboard, then the summary and a horizontal histogram of generations; --full is -f; bare status has no full section',
+          stFull.startsWith(stOut.split('\n').slice(0, 3).join('\n')) &&
+            stFull.includes('Full state (by steps)') &&
+            /^ {2}Total cards {3}\d+$/m.test(stFull) &&
+            /^ {2}Children {6}\d+ \(rest <= 24h\)$/m.test(stFull) &&
+            /^ {2}Adults {8}\d+ \(rest > 24h\)$/m.test(stFull) &&
+            /^ {2}Median rest {3}\d+:\d\d:\d\d$/m.test(stFull) &&
+            /^ {2}Mean rest {5}\d+:\d\d:\d\d$/m.test(stFull) &&
+            /^ {2}Peak {10}(0|\d+d) {2}(<1|\d+)% \(\d+\)$/m.test(stFull) &&
+            stFullRows.length > 0 &&
+            stFullRows.every((row) => /^ +(0|\d+d) {2}[\u25b0\u25b1]{20} +(<1|\d+)% {2} *\d+$/.test(row)) &&
+            stFullLong.replace(/\d\d:\d\d:\d\d/g, 't') === stFull.replace(/\d\d:\d\d:\d\d/g, 't') &&
+            !stOut.includes('Full state') &&
+            !/NaN|Children\s+\d+ \/|[\u{1F300}-\u{1FAFF}]/u.test(stFull.replace(/\u{1F1EB}\u{1F1F7}/gu, '')),
+          stFull
+        );
+        check(
+          'status -f: an empty directory has zero totals, no peak, no bars and no NaN; a bad flag, two paths or a value is the usage error',
+          stFullEmpty.includes('Full state (by steps)') &&
+            /^ {2}Total cards {3}0$/m.test(stFullEmpty) &&
+            /^ {2}Peak {10}-$/m.test(stFullEmpty) &&
+            stFullEmpty.includes('no cards') &&
+            !/[\u25b0\u25b1]{20}/.test(stFullEmpty) &&
+            !stFullEmpty.includes('NaN') &&
+            stFullBad.every((message) => message.includes('Usage: status [-f|--full] [path]') || message.includes('takes no value')),
+          stFullEmpty + stFullBad.join(' | ')
+        );
+        const stHelp = (await run('help status')).out;
+        const stTab = (await shell.complete('status -')).options;
+        check(
+          'status -f: help names -f|--full, and Tab offers -f and --full',
+          stHelp.includes('status [-f|--full] [path]') &&
+            stHelp.includes('status -f') &&
+            ['-f', '--full'].every((flag) => stTab.includes(flag)),
+          stHelp + JSON.stringify(stTab)
         );
         const asideStats = (await run('stats LogDir')).out;
         check(
