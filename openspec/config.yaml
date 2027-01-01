@@ -54,7 +54,11 @@ context: |
   indexed (no Dexie version). It is a top-level field, so the CSV got a `born` cell in the `dir` row
   after the priority: version 5 is written, 1 to 5 are read (older files: no born, never invented);
   merging into an existing directory keeps its born. Not shown in ls/find, not in `edit`.
-  DATA DRIVER: `window.memos = { db, Dexie, helpers }` is set by AppComponent (core/console-api.ts exposeMemos, guard `typeof window !== 'undefined'`): db is the
+  CONSOLE HELP (core/console-help.ts): `window.memos.help(topic?)` and a startup banner, printed once per page load by exposeMemos() (module flag in printBanner; resetBanner is for tests).
+  Pure text: bannerText(), helpText(topic) / helpSections(topic) (topics: a command name or alias from the COMMANDS registry -> usage/description/why/examples/notes; cards | reviews |
+  directories -> fields + chains + the indexed-vs-filter/sortBy note; examples; unknown -> `No help for "x". Try memos.help()`, never throws); printBanner/printHelp colour it with %c
+  (bg #1e1e1e, fg #d4d4d4, green #57ab5a, dim #7a7a7a, monospace; groupCollapsed per section), plain text without CSS. No window.help (Firefox), no terminal command, no dependency.
+  DATA DRIVER: `window.memos = { db, Dexie, helpers, help }` is set by AppComponent (core/console-api.ts exposeMemos, guard `typeof window !== 'undefined'`): db is the
   app's own Dexie instance (native chains only, read and write, no SQL/DSL/engine, no terminal command, no dependency), helpers are thin re-exports of pure repeat/ functions
   (intervalOf, ageOf, needOf, rottenOf, deltaOf, formatSpan, signedSpan, parseSpan, generationOf = bucketOf, generationsOf, daysText; no new logic). Only indexed keys work in
   where/orderBy (card: id, owner); next/prev/priority/spec go through filter/sortBy. Examples in docs/MEMOS.md#console-api; the global type is declared in console-api.ts.

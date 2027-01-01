@@ -152,6 +152,8 @@ describe('DebugService', () => {
       'clearlog: the lines of this test are gone again',
       'tab: export completes --no-log, --log-only and --range:',
       'window.memos: db is the app Dexie (directory, card, review), a chain returns the rows, Dexie and the helpers are there',
+      'window.memos.help: a function, consoleHelp(ls) has the usage, the whole reference lists every command, help never throws',
+      'window.memos: the banner names window.memos, db, helpers and memos.help()',
       'window.memos: helpers.intervalOf and generationOf give what the core gives',
       'ask: /help lists /forgot, Tab completes it, the mode commands name it',
       'show <id>: every side whole (no dot dot dot), the name and the role of each side, the schedule; from any directory',

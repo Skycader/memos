@@ -7,6 +7,7 @@ import { parseCsv, toCsv } from '../../exchange/csv';
 import { ExchangeService } from '../../exchange/exchange.service';
 import { readLayers } from '../../exchange/layers';
 import { periods } from '../../repeat/stats';
+import { bannerText, helpText as consoleHelp } from '../../core/console-help';
 import { ThemeService } from '../../core/services/theme.service';
 import { COMMANDS } from '../../terminal/commands';
 import { ShellRunner } from '../../terminal/commands/command';
@@ -2317,6 +2318,46 @@ export class DebugService {
             viaSorted.length === 1 &&
             (await memos.db.card.where('owner').equals(askDir).count()) === 1,
           JSON.stringify(Object.keys(memos ?? {}))
+        );
+        /**
+         * memos.help (console-help): a function, the text comes from the registry, calling it never throws
+         */
+        const helpOut: string[] = [];
+        const realLog = console.log;
+        const realGroup = console.groupCollapsed;
+        const realOpen = console.group;
+        let helpError = '';
+        try {
+          console.log = (...args: unknown[]) => void helpOut.push(args.map(String).join(' '));
+          console.groupCollapsed = console.group = (...args: unknown[]) => void helpOut.push(args.map(String).join(' '));
+          memos?.help?.();
+          memos?.help?.('ls');
+          memos?.help?.('no-such-topic');
+        } catch (e: any) {
+          helpError = e?.message ?? 'error';
+        } finally {
+          console.log = realLog;
+          console.groupCollapsed = realGroup;
+          console.group = realOpen;
+        }
+        const lsUsage = COMMANDS.find((command) => command.name === 'ls')?.usage ?? '?';
+        check(
+          'window.memos.help: a function, consoleHelp(ls) has the usage, the whole reference lists every command, help never throws',
+          typeof memos?.help === 'function' &&
+            helpError === '' &&
+            consoleHelp('ls').includes(`Usage: ${lsUsage}`) &&
+            COMMANDS.every((command) => consoleHelp().includes(command.name)) &&
+            consoleHelp('no-such-topic').startsWith('No help for') &&
+            consoleHelp('cards').includes('Only indexed keys work') &&
+            helpOut.some((line) => line.includes('Usage: ls')) &&
+            helpOut.some((line) => line.includes('No help for')) &&
+            !('help' in window && (window as any).help === memos.help),
+          helpError || helpOut.join(' | ').slice(0, 160)
+        );
+        check(
+          'window.memos: the banner names window.memos, db, helpers and memos.help()',
+          ['window.memos', 'db', 'helpers', 'memos.help()'].every((part) => bannerText().includes(part)),
+          bannerText()
         );
         const nowCard = await cardNow();
         check(

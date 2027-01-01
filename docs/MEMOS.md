@@ -1034,7 +1034,6 @@ clearlog --range:30:60  # только месяц между -60 и -30 дням
 
 ## 🖥️ Доступ к данным из консоли браузера (`window.memos`)
 
-> [!WARNING]
 > [!NOTE]
 >
 > **Реализовано** (задача `data-driver`). Объект ставится при старте приложения (`AppComponent`, только если есть `window`). Запись черезнего — это запись в настоящую базу без проверок: форму карточки (`spec`, `next`, `prev`) следит автор скрипта.
@@ -1045,7 +1044,33 @@ Mongo/Dexie; Dexie уже это умеет — главное, чтобы он 
 Минимум кастомного кода.
 
 В DevTools → Console есть `window.memos` — тот же Dexie, что использует приложение, плюс готовые хелперы (тонкие реэкспорты чистых функций из `repeat/`, без новой логики). Никакого своего языка запросов: обычные цепочки Dexie.
-приложение, плюс готовые хелперы. Никакого своего языка запросов: обычные цепочки Dexie.
+
+### Баннер и `memos.help`
+
+При старте приложения консоль печатает **один раз за загрузку страницы** панель в цветах тёмной темы (зелёный бейдж `MEMOS`, фон `#1e1e1e`, текст `#d4d4d4`, моноширинный шрифт; текст копируется). В среде без CSS консоли тот же текст печатается без стилей:
+
+```
+┌─ MEMOS ───────────────────────────────────────────┐
+│  window.memos  ·  Dexie in the global scope       │
+│                                                   │
+│  db        .directory  .card  .review             │
+│  helpers   intervalOf  needOf  rottenOf  ...      │
+│  help      memos.help()  → commands, fields,      │
+│                           recipes                 │
+└───────────────────────────────────────────────────┘
+```
+
+`memos.help()` печатает справку сворачиваемыми группами: **Terminal commands** (все команды из реестра `COMMANDS`, имя и описание, ручного списка нет), **Console API** и **Quick start**. Темы:
+
+| Вызов | Что печатает |
+| --- | --- |
+| `memos.help()` | все три раздела |
+| `memos.help('ls')`, `memos.help('que')` | карточка команды терминала (имя или алиас): `Usage`, описание, `why`, `examples`, `notes` — из реестра |
+| `memos.help('cards')`, `'reviews'`, `'directories'` | поля таблицы, готовые цепочки и пометка, что `where` / `orderBy` работают только по индексам |
+| `memos.help('examples')` | рецепты: волны по поколениям, топ просроченных (`rottenOf`), фильтр по тегам и приоритету, страница `offset/limit`, запись карточки через `put` |
+| неизвестная тема | одна строка `No help for "x". Try memos.help()`, без ошибки |
+
+Тема не зависит от регистра. Глобального `window.help` **нет** (в Firefox есть свой `help`): только `memos.help`. Код: `modules/core/console-help.ts` (чистые `bannerText()` и `helpText(topic)`, плюс `printBanner()` и `printHelp(topic)`, которые красят текст через `%c`).
 
 ```js
 // таблицы
@@ -1053,6 +1078,7 @@ memos.db.directory   // каталоги
 memos.db.card        // карточки
 memos.db.review      // журнал (лог ответов)
 memos.Dexie          // сам Dexie, если нужны его утилиты
+memos.help()          // справка в консоли: команды, поля, рецепты
 memos.helpers        // intervalOf, ageOf, needOf, rottenOf, deltaOf, formatSpan, signedSpan, parseSpan,
                      // generationOf (= bucketOf), generationsOf, daysText
 // индексированы только: directory — id, owner, [owner+title]; card — id, owner; review — id, card, at, uid.
@@ -1204,7 +1230,7 @@ await memos.db.card.put({ ...card, prev: Date.now(), next: Date.now() });
 - Никакого SQL/DSL/движка: используются родные цепочки Dexie (`where`, `equals`, `filter`,
   `sortBy`, `limit`, `offset`, `toArray`, `count`, ...). Ничего нового не пишем.
 - Чтение и запись через Dexie разрешены (агенты сами отвечают за форму данных).
-- Терминальной команды нет: вход — только консоль браузера. Код: `modules/core/console-api.ts` (объект `helpers` и `exposeMemos()`), проверки: `console-api.spec.ts` и `test`.
+- Терминальной команды нет: вход — только консоль браузера. Код: `modules/core/console-api.ts` (объект `helpers` и `exposeMemos()`) и `modules/core/console-help.ts` (баннер и `memos.help`), проверки: `console-api.spec.ts`, `console-help.spec.ts` и `test`.
 
 
 ## 🧪 Сервис и диагностика

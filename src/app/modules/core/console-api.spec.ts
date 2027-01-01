@@ -48,12 +48,15 @@ describe('window.memos (data driver)', () => {
     expect(window.memos).toBeDefined();
   });
 
-  it('holds the same Dexie instance as the app, its class and the helpers, nothing else', () => {
+  it('holds the same Dexie instance as the app, its class, the helpers and help, nothing else', () => {
     exposeMemos();
     const memos = window.memos!;
     expect(memos.db).toBe(db);
     expect(memos.Dexie).toBe(Dexie);
-    expect(Object.keys(memos).sort()).toEqual(['Dexie', 'db', 'helpers']);
+    expect(Object.keys(memos).sort()).toEqual(['Dexie', 'db', 'help', 'helpers']);
+    expect(typeof memos.help).toBe('function');
+    /** Firefox has its own `help`: the reference is memos.help only */
+    expect('help' in window && typeof (window as any).help === 'function' && (window as any).help === memos.help).toBeFalse();
     expect(memos.helpers).toBe(helpers);
   });
 
@@ -99,6 +102,23 @@ describe('window.memos (data driver)', () => {
     expect(h.formatSpan(38 * DAY)).toBe('38:00:00');
     expect(h.rottenOf(found, NOW)).toBeGreaterThan(0);
     expect(h.needOf(found, NOW)).toBeGreaterThan(0);
+  });
+
+  it('memos.help() and memos.help(topic) print and do not throw; the banner came out once when the object was set', () => {
+    exposeMemos();
+    const log = spyOn(console, 'log');
+    spyOn(console, 'groupCollapsed');
+    spyOn(console, 'group');
+    spyOn(console, 'groupEnd');
+    expect(() => window.memos!.help()).not.toThrow();
+    expect(() => window.memos!.help('ls')).not.toThrow();
+    expect(() => window.memos!.help('nope')).not.toThrow();
+    expect(log).toHaveBeenCalled();
+    log.calls.reset();
+    exposeMemos();
+    exposeMemos();
+    /** the banner is once per page load: setting the object again prints nothing */
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('is a no-op without a window (the server): no error', () => {

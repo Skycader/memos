@@ -61,7 +61,7 @@ For scripts, the DevTools console and agents the app puts one object on `window`
 `exposeMemos()` from `core/console-api.ts`; nothing happens on a server, where there is no `window`):
 
 ```ts
-window.memos = { db, Dexie, helpers };
+window.memos = { db, Dexie, helpers, help };
 ```
 
 - `db` is **the same** Dexie instance the app uses (`db.directory`, `db.card`, `db.review`): every native chain works, for reading
@@ -70,6 +70,11 @@ window.memos = { db, Dexie, helpers };
   `spec`) is read with `filter` / `sortBy`, which work in memory.
 - `Dexie` is the class (`Dexie.liveQuery`, ...), `helpers` are thin re-exports of the pure functions of `repeat/` (`intervalOf`, `needOf`,
   `rottenOf`, `generationOf`, `formatSpan`, ...), with no logic of their own.
+- `help(topic?)` prints the reference into the console (`core/console-help.ts`): the terminal commands are read from the `COMMANDS` registry (no second list),
+  plus the console API, the fields of the tables and recipes; `memos.help('ls')` is the card of one command, `'cards'` / `'reviews'` / `'directories'` /
+  `'examples'` are topics, an unknown topic is a friendly line. The text is made by the pure `bannerText()` / `helpText(topic)` (tested without a console);
+  `printBanner()` (once per page load, after the object is set) and `printHelp()` only colour it with `%c` (dark `#1e1e1e`, text `#d4d4d4`, green `#57ab5a`,
+  dim `#7a7a7a`, monospace), with plain text when there is no CSS. There is no `window.help`: Firefox has its own.
 - A write through it skips `CoreService`: no unique-title check, no review line. The script keeps the card shape (`spec`, `next`, `prev`).
 - Examples (waves by generation, the most rotten cards, a filter by tag or priority) are in [MEMOS.md](MEMOS.md#console-api).
 

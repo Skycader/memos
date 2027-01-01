@@ -1,5 +1,6 @@
 import Dexie from 'dexie';
 import { db } from '../database/services/db';
+import { printBanner, printHelp } from './console-help';
 import { bucketOf, daysText, generationsOf } from '../repeat/generations';
 import { rottenOf } from '../repeat/rotten';
 import { ageOf, deltaOf, formatSpan, intervalOf, needOf, parseSpan, signedSpan } from '../repeat/schedule';
@@ -10,7 +11,7 @@ import { ageOf, deltaOf, formatSpan, intervalOf, needOf, parseSpan, signedSpan }
  * (`where`, `equals`, `filter`, `orderBy`, `sortBy`, `reverse`, `offset`, `limit`, `toArray`, `count`, `put`, ...),
  * for reading and for writing. `helpers` are plain re-exports of the pure functions of the app, with no new logic.
  * A script that writes keeps the shape of a card (`spec`, `next`, `prev`) itself, nothing checks it here.
- * The examples are in docs/MEMOS.md
+ * The examples are in docs/MEMOS.md and in `memos.help()`
  */
 export const helpers = {
   /** the planned rest of a card, ms: `next - prev` */
@@ -44,6 +45,8 @@ export interface MemosGlobal {
   /** the Dexie class, for its utilities (`Dexie.Promise`, `Dexie.liveQuery`, ...) */
   Dexie: typeof Dexie;
   helpers: typeof helpers;
+  /** `memos.help()`: the reference in the console; `memos.help('ls' | 'cards' | 'examples' | ...)` a topic (see console-help.ts) */
+  help: (topic?: string) => void;
 }
 
 declare global {
@@ -58,6 +61,8 @@ declare global {
  */
 export function exposeMemos(): MemosGlobal | undefined {
   if (typeof window === 'undefined') return undefined;
-  window.memos = { db, Dexie, helpers };
+  window.memos = { db, Dexie, helpers, help: (topic?: string) => printHelp(topic) };
+  /** the banner, once for the life of the page (printBanner remembers); there is no `window.help`: Firefox has its own */
+  printBanner();
   return window.memos;
 }
