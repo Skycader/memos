@@ -17,10 +17,11 @@
 5. [Повторение](#repeat)
 6. [Расписание и правила](#schedule)
 7. [Обмен данными](#exchange)
-8. [Сервис и диагностика](#service)
-9. [Чего нет и границы](#limits)
-10. [Частые вопросы](#faq)
-11. [Индекс для нейронки](#ai-index)
+8. [Доступ к данным из консоли браузера](#console-api) — **не реализовано, утверждено**
+9. [Сервис и диагностика](#service)
+10. [Чего нет и границы](#limits)
+11. [Частые вопросы](#faq)
+12. [Индекс для нейронки](#ai-index)
 
 <a id="start"></a>
 
@@ -940,6 +941,176 @@ import             # загрузить файл
 
 <a id="service"></a>
 
+<a id="console-api"></a>
+
+## 🖥️ Доступ к данным из консоли браузера (`window.memos`) — НЕ реализовано, утверждено
+
+> [!WARNING]
+>
+> **Это ещё НЕ реализовано.** Раздел описывает **утверждённый** владельцем интерфейс и примеры
+> (задача `openspec/changes/data-driver/`). Сейчас в приложении `window.memos` нет; всё ниже
+> появится после реализации задачи. Не считайте эти команды работающими.
+
+Суть: нейро-агенты (и человек) могут **воротить данными как угодно** — делать любые сортировки,
+фильтрации и поиск, которых ещё нет в терминале. SQL не нужен: NoSQL-цепочки функций вроде
+Mongo/Dexie; Dexie уже это умеет — главное, чтобы он был доступен в глобальном скоупе.
+Минимум кастомного кода.
+
+После реализации в DevTools → Console появится `window.memos` — тот же Dexie, что использует
+приложение, плюс готовые хелперы. Никакого своего языка запросов: обычные цепочки Dexie.
+
+```js
+// таблицы
+memos.db.directory   // каталоги
+memos.db.card        // карточки
+memos.db.review      // журнал (лог ответов)
+memos.Dexie          // сам Dexie, если нужны его утилиты
+memos.helpers        // intervalOf, needOf, rottenOf, generationOf, formatSpan, ...
+```
+
+### 1. Осмотреться
+
+```js
+console.table(await memos.db.directory.toArray());
+console.table(await memos.db.card.toArray());
+console.log(await memos.db.card.count(), 'cards');
+```
+
+### 2. Карточки каталога (по индексу `owner`)
+
+```js
+// например, найти каталог по названию
+const dir = (await memos.db.directory.toArray()).find(d => d.title === 'German');
+const cards = await memos.db.card.where('owner').equals(dir.id).toArray();
+console.table(cards.map(c => ({
+  id: c.id,
+  sides: c.contents.join(' | ').slice(0, 50),
+  next: new Date(c.next).toLocaleString(),
+  fails: c.spec.fails ?? 0,
+})));
+```
+
+### 3. Top-10 самых просроченных / «волны» по поколениям
+
+Это как раз пример с `sql3` и `console.table`:
+
+```js
+const now = Date.now();
+const cards = await memos.db.card.toArray();
+const rows = cards.map(c => {
+  const intervalDays = (c.next - c.prev) / 86400000;
+  const overdueDays = Math.max(0, (now - c.next) / 86400000);
+  const step = intervalDays < 1 ? 0 : 2 ** Math.round(Math.log2(intervalDays));
+  return {
+    id: c.id,
+    'Интервал (дн.)': +intervalDays.toFixed(1),
+    'Ступень ×2': step || '0',
+    'Просрочка (дн.)': +overdueDays.toFixed(1),
+    'Текст': c.contents.join(' | ').slice(0, 35),
+    fails: c.spec.fails ?? 0,
+  };
+});
+
+console.table(rows.filter(r => r['Просрочка (дн.)'] > 0)
+  .sort((a, b) => b['Просрочка (дн.)'] - a['Просрочка (дн.)'])
+  .slice(0, 10));
+```
+
+Или через готовый хелпер (он же будет использоваться в `status -f`):
+
+```js
+const waves = new Map();
+for (const c of cards) {
+  const step = memos.helpers.generationOf(Math.max(0, c.next - c.prev));
+  waves.set(step, (waves.get(step) ?? 0) + 1);
+}
+console.table([...waves]
+  .sort((a, b) => a[0] - b[0])
+  .map(([step, count]) => ({
+    'Ступень': step ? step + 'd' : '0',
+    'Карточек': count,
+    'Доля': (count / cards.length * 100).toFixed(1) + '%',
+  })));
+```
+
+### 4. Фильтры и поиск (цепочки Dexie)
+
+```js
+// due сейчас
+const due = await memos.db.card.filter(c => c.next <= Date.now()).toArray();
+
+// leech-теги
+const leeches = await memos.db.card
+  .filter(c => (c.spec.tags ?? []).includes('leech'))
+  .toArray();
+
+// высокий приоритет
+const high = await memos.db.card.filter(c => (c.priority ?? 0) >= 10).toArray();
+
+// карточки с интервалом больше 30 дней и меньше 100
+const long = await memos.db.card
+  .filter(c => {
+    const d = (c.next - c.prev) / 86400000;
+    return d > 30 && d < 100;
+  })
+  .toArray();
+
+// поиск по сторонам
+const found = await memos.db.card
+  .filter(c => c.contents.some(s => s.toLowerCase().includes('gesund')))
+  .toArray();
+
+// сортировка/лимиты — средствами Dexie
+const soonest = await memos.db.card.orderBy('next').limit(10).toArray();
+const reversed = await memos.db.card.orderBy('next').reverse().toArray();
+```
+
+### 5. Журнал ответов
+
+```js
+const month = Date.now() - 30 * 86400000;
+const log = await memos.db.review.where('at').above(month).toArray();
+
+// сводка по дням
+const byDay = new Map();
+for (const r of log) {
+  const day = new Date(r.at).toISOString().slice(0, 10);
+  const row = byDay.get(day) ?? { day, right: 0, wrong: 0, fail: 0, postpone: 0, delta: 0 };
+  row[r.kind] = (row[r.kind] ?? 0) + 1;
+  row.delta += r.delta ?? 0;
+  byDay.set(day, row);
+}
+console.table([...byDay.values()].sort((a, b) => a.day.localeCompare(b.day)));
+```
+
+(поля `uid` и `delta` в `review` появятся после задач `export-stats-log` и `points-journal` —
+они тоже пока не реализованы)
+
+### 6. Запись (осторожно — это настоящая база)
+
+```js
+// отложить карточку на 7 дней
+const card = await memos.db.card.get('bsJi');
+await memos.db.card.put({ ...card, next: Date.now() + 7 * 86400000 });
+
+// сбросить прогресс
+await memos.db.card.put({ ...card, prev: Date.now(), next: Date.now() });
+```
+
+После записи через консоль UI сам не перерисуется (Angular не знает об изменении) — обнови
+страницу или выполни команду, которая перечитает данные.
+
+### Что входит в утверждённую задачу `data-driver`
+
+- Вход — консоль браузера: глобальный объект `window.memos` с `db` (тот же Dexie:
+  `db.directory`, `db.card`, `db.review`), `Dexie` и тонкими реэкспортами готовых хелперов
+  (`intervalOf`, `needOf`, `rottenOf`, `generationOf`, ...). Команды терминала в этой задаче нет.
+- Никакого SQL/DSL/движка: используются родные цепочки Dexie (`where`, `equals`, `filter`,
+  `sortBy`, `limit`, `offset`, `toArray`, `count`, ...). Ничего нового не пишем.
+- Чтение и запись через Dexie разрешены (агенты сами отвечают за форму данных).
+- Это небольшая задача; делается по команде.
+
+
 ## 🧪 Сервис и диагностика
 
 <a id="cmd-help"></a>
@@ -1076,6 +1247,7 @@ doctor fix    # перенести найденное в /lost+found
 >
 > Всё в этом разделе **не работает**. Не придумывайте для этого флаги и команды.
 
+- **Нет `window.memos`** (глобального доступа к Dexie из консоли браузера): **утверждено, но ещё не реализовано** — см. [Доступ к данным из консоли браузера](#console-api).
 - **Нет графического интерфейса:** только терминал. `tree`, `wc`, `du`, `cat`, `set date`, `man`, `history`, `alias`, `backup`, `restore`, `study`, `style`, `db use` не зарегистрированы (в реестре 24 команды, список в разделе [Карта команд](#map)).
 - **Нет `ask flip`**, команд `/show`, `/know`, `/forgot`, поля режима у журнала и колонки `flip` в `stats`. Режим один: ввод ответа.
 - **Нет SM-2, FSRS, оценок Again/Hard/Good/Easy и «умных» кривых.** Расписание: `age * coef`, по умолчанию 2, плюс `coef`, `maxInterval`, `tip`. Это решение владельца, и оно не меняется.
@@ -1223,6 +1395,7 @@ edit French name:Francais
 | Очередь, сброс | [queue](#cmd-queue), [nullify](#cmd-nullify) |
 | Формулы расписания, приоритет, порядок | [Расписание и правила](#schedule) |
 | CSV, история, перенос | [Обмен данными](#exchange) |
+| Данные из консоли браузера (`window.memos`) — **не реализовано, утверждено** | [Доступ к данным из консоли браузера](#console-api) |
 | Тема, шрифт, самотест, `doctor`, `seed`, `drop` | [Сервис и диагностика](#service) |
 | Чего нет | [Чего нет и границы](#limits) |
 

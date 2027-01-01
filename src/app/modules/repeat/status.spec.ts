@@ -115,6 +115,13 @@ describe('status', () => {
       expect(text.toLowerCase()).not.toContain('wrong');
     });
 
+    it('the two ❐ lines share the exact prefix, so they align in any terminal', () => {
+      const lines = renderStatus('/', statusOf([], [], now), now);
+      const reviewed = lines.find((line) => line.includes('❐') && line.includes('reviewed')) as string;
+      const left = lines.find((line) => line.includes('❐') && line.includes('left today')) as string;
+      expect(reviewed.slice(0, reviewed.indexOf('❐'))).toBe(left.slice(0, left.indexOf('❐')));
+    });
+
     it('only the local day of now: yesterday is not counted, the start of today is', () => {
       const log = [review('right', midnight - 1), review('right', midnight), review('fail', now)];
       expect(statusOf([], log, now).reviewed).toBe(2);

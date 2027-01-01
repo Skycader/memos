@@ -2923,7 +2923,7 @@ export class DebugService {
             stLine('\u2630 Today') ===
               `\u2630 Today      \u2750 ${Number(tRight) + Number(tFail)} reviewed (${tRight} right, ${tFail} fail, ${tPost} postponed)` &&
             /^ {2}\u231b\ufe0e Due {8}\d+ \/ \d+ cards?$/m.test(stOut) &&
-            /^ {15}\u2750 \d+ cards? left today \(\d+ due now, \d+ later\)$/m.test(stOut) &&
+            /^ {2}\u2630 Today {6}\u2750 \d+ cards? left today \(\d+ due now, \d+ later\)$/m.test(stOut) &&
             /^ {15}[\u25b0\u25b1]{10} \d+%$/m.test(stOut) &&
             /^ {2}\u2b22 Integrity {2}\d+%  \(safe \d+:\d\d:\d\d \/ total \d+:\d\d:\d\d\)$/m.test(stOut) &&
             /^ {15}[\u25b0\u25b1]{10}  at risk \d+:\d\d:\d\d$/m.test(stOut) &&

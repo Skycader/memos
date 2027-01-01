@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2027-01-01
+# a removal/cleanup task: no spec deltas, the behaviour is described in design.md
+skip_specs: true

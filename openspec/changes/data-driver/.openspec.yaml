@@ -1,0 +1,4 @@
+schema: spec-driven
+created: 2027-01-01
+# developer/agent-facing global data access: no user-facing spec deltas
+skip_specs: true

@@ -172,12 +172,15 @@ export function renderStatus(path: string, status: Status, now: number): string[
   const weakest = status.weakest
     ? `  weakest: ${status.weakest.id} ${formatSpan(status.weakest.interval)} (${status.weakest.fails} fail${status.weakest.fails === 1 ? '' : 's'})`
     : '';
+  /** keep the two ❐ lines aligned by reusing the exact prefix (symbol width varies across terminals) */
+  const todayReviewed = `${label('☰ Today')}❐ ${status.reviewed} reviewed (${status.right} right, ${status.fail} fail, ${status.postponed} postponed)`;
+  const todayPrefix = todayReviewed.slice(0, todayReviewed.indexOf('❐'));
   const lines = [
     `Status — ${path}`,
     '',
     `${label('⏰︎ Next')}${nextText(status, now)}`,
-    `${label('☰ Today')}❐ ${status.reviewed} reviewed (${status.right} right, ${status.fail} fail, ${status.postponed} postponed)`,
-    `${label('')}❐ ${left} card${left === 1 ? '' : 's'} left today (${status.due} due now, ${status.laterToday} later)`,
+    todayReviewed,
+    `${todayPrefix}❐ ${left} card${left === 1 ? '' : 's'} left today (${status.due} due now, ${status.laterToday} later)`,
     '',
     `${label('⌛︎ Due')}${status.due} / ${status.total} card${status.total === 1 ? '' : 's'}`,
     `${label('')}${bar(status.total > 0 ? status.due / status.total : 0)} ${dueShare}%`,
