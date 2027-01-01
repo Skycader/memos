@@ -25,6 +25,18 @@ export class RemoveService {
   }
 
   /**
+   * Clear lines of the review log: those with `from <= at < to` (no window: all of them), in one transaction.
+   * Only the log: cards, directories and their counters are not touched
+   * @returns how many lines were removed
+   */
+  public async reviewLog(window: { from: number; to: number } = { from: -Infinity, to: Infinity }): Promise<number> {
+    return await db.transaction('rw', db.review, async () => {
+      const lines = db.review.filter((line) => line.at >= window.from && line.at < window.to);
+      return await lines.delete();
+    });
+  }
+
+  /**
    * Remove a directory together with everything inside:
    * all nested directories and all cards, at any depth.
    * Runs in one transaction: either everything goes, or nothing does.

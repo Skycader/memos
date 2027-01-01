@@ -2,7 +2,7 @@ import { CardSPEC } from '../core/models/spec.model';
 import { Review, ReviewKind } from '../database/services/db';
 import { LEECH_FAILS, LEECH_TAG, markLeech, applyMeta, tally } from './meta';
 import { DAY, HOUR } from './schedule';
-import { percent, periods, startOfDay, summarize } from './stats';
+import { percent, periods, pointsText, startOfDay, summarize } from './stats';
 
 describe('stats', () => {
   /** a fixed noon, so "today" does not depend on when the test runs */
@@ -110,5 +110,57 @@ describe('leech', () => {
     const after = applyMeta(old, { coef: 2 });
     expect('suspended' in after).toBeFalse();
     expect(after.coef).toBe(2);
+  });
+});
+
+describe('stats: points of the journal', () => {
+  const NOW = new Date(2026, 5, 15, 12, 0, 0).getTime();
+  const line = (kind: ReviewKind, at: number, delta: number, extra: Partial<Review> = {}): Review => ({
+    card: 'c1',
+    at,
+    kind,
+    rest: 0,
+    tip: false,
+    delta,
+    ...extra,
+  });
+
+  it('a day with a gain and a loss: income +3h, expense -1h, net +2h', () => {
+    const log = [line('right', NOW, 3 * HOUR), line('fail', NOW, -HOUR)];
+    const today = periods(log, NOW)[0];
+    expect([today.income, today.expense, today.net]).toEqual([3 * HOUR, HOUR, 2 * HOUR]);
+    expect(pointsText(today)).toEqual({ income: '+00:03:00', expense: '-00:01:00', net: '+00:02:00' });
+  });
+
+  it('the periods split the points by the day', () => {
+    const log = [line('right', NOW, HOUR), line('right', startOfDay(NOW) - DAY, 2 * HOUR), line('fail', startOfDay(NOW) - 10 * DAY, -DAY)];
+    const [today, week, all] = periods(log, NOW);
+    expect([today.net, week.net, all.net]).toEqual([HOUR, 3 * HOUR, 3 * HOUR - DAY]);
+  });
+
+  it('manual lines move income and expense but are no attempt, no review, no tip', () => {
+    const log = [line('manual', NOW, 5 * HOUR, { tip: true }), line('manual', NOW, -2 * HOUR)];
+    const row = summarize('x', log, 0);
+    expect([row.income, row.expense, row.net]).toEqual([5 * HOUR, 2 * HOUR, 3 * HOUR]);
+    expect([row.reviews, row.right, row.wrong, row.fail, row.postponed, row.tips]).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(row.accuracy).toBeUndefined();
+  });
+
+  it('postpone, wrong and the auditor have delta 0: they earn and lose nothing', () => {
+    const row = summarize('x', [line('postpone', NOW, 0), line('wrong', NOW, 0), line('right', NOW, 0)], 0);
+    expect([row.income, row.expense, row.net]).toEqual([0, 0, 0]);
+  });
+
+  it('an empty journal, and an old line with no delta, are zeros and not NaN', () => {
+    const old = { card: 'c1', at: NOW, kind: 'right', rest: 1, tip: false } as Review;
+    for (const log of [[], [old]]) {
+      const row = periods(log, NOW)[2];
+      expect([row.income, row.expense, row.net]).toEqual([0, 0, 0]);
+      expect(pointsText(row)).toEqual({ income: '00:00:00', expense: '00:00:00', net: '+00:00:00' });
+    }
+  });
+
+  it('a negative net is written with a minus', () => {
+    expect(pointsText(summarize('x', [line('fail', NOW, -DAY)], 0)).net).toBe('-01:00:00');
   });
 });

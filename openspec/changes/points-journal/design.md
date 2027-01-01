@@ -34,14 +34,15 @@
 | Event | `intervalAfter - intervalBefore` | Stored delta |
 |---|---|---|
 | `right` in `ask` (growth 2 / tip 1.5 / `maxInterval`) | actual growth | positive |
-| `/same` | `age * 1` vs old interval | actual (may be +20d example) |
+| `/same` | new rest = `age * 1` vs old interval | new rest - old (example below: +10d) |
 | `/nullify`, `/forgot`, fail in `ask -r`, `null <card|dir>` | `0 - old interval` | negative |
 | manual `edit <id> next:` / `prev:` | actual change | signed, kind `manual` |
 | `/postpone` | owner: does not change the interval for the score | 0 |
 | `wrong` typed answer, right in `ask -r` | none | 0 |
 
-Example (owner): a card due 10 days ago, answered 20 days after `prev` -> `/same` gives
-`next = now + 20d` (delta +20d); `right` would give `+40d`.
+Example (owner): a card with old rest 10 days, answered 20 days after `prev` -> `/same` writes
+new rest 20 days (`next = now + 20d`; delta `+10d`, since delta = 20 - 10); `right` would write
+new rest 40 days (delta `+30d`).
 
 ## `stats` shows the journal (D2, D4)
 
@@ -71,7 +72,7 @@ Example (owner): a card due 10 days ago, answered 20 days after `prev` -> `/same
 
 ## Tests
 
-- `deltaOf` / journal: 2d -> 4d = +2d; same +20d example; 30d -> 0 = -30d; tip smaller gain;
+- `deltaOf` / journal: 2d -> 4d = +2d; same old 10d/new 20d = +10d; 30d -> 0 = -30d; tip smaller gain;
   `maxInterval` cap; postpone 0; wrong 0; auditor right 0; manual edit signed.
 - `stats`: income/expense/net per period, `manual` not counted as attempts, balance equals
   `status` total power, balance drops when a card is removed.

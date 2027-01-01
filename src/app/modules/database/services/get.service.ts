@@ -23,6 +23,11 @@ export class GetService {
       .sort((a, b) => a.at - b.at || (a.id ?? 0) - (b.id ?? 0));
   }
 
+  /** how many lines of the review log have `from <= at < to` (no window: all) */
+  async reviewCount(window: { from: number; to: number } = { from: -Infinity, to: Infinity }): Promise<number> {
+    return await db.review.filter((line) => line.at >= window.from && line.at < window.to).count();
+  }
+
   /** every directory of the database (the queue needs them all to inherit priorities) */
   async allDirectories(): Promise<Directory[]> {
     return await db.directory.toArray();

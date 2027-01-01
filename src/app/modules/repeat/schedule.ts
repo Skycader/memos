@@ -48,6 +48,19 @@ export function intervalOf(card: Schedule): number {
 }
 
 /**
+ * The points of an event: how much the rest of a card changed, `intervalAfter - intervalBefore` (interval = next - prev).
+ * Positive is earned (a right answer), negative is lost (a start over); 0 when the rest did not move
+ */
+export function deltaOf(before: Schedule, after: Schedule): number {
+  return intervalOf(after) - intervalOf(before);
+}
+
+/** a change of the rest with its sign: `+03:13:44`, `-30:00:00`; zero is `+00:00:00` */
+export function signedSpan(delta: number): string {
+  return `${delta < 0 ? '-' : '+'}${formatSpan(Math.abs(delta))}`;
+}
+
+/**
  * How much the card is needed: the time it has been waiting for a repeat, divided by the wait
  * that was expected from it (growth * interval). 0 while it is not due, 1 (100%) when the wait is
  * as long as expected, and so on.

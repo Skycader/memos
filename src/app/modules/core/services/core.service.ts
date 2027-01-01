@@ -354,14 +354,17 @@ export class CoreService {
   /**
    * Write a new schedule of a card: only `next` and `prev` change (a moment that is not given
    * stays), nothing else on the card; `clearReview` also drops `spec.review` (a start over, `null`)
+   * @param journal write a `manual` line of the review log with the change of the rest (`edit next:`, `null`); a /postpone
+   * writes its own line and leaves this off
    * @throws Error if there is no such card
    */
   public async reschedule(
     id: string,
     schedule: { next?: number; prev?: number },
-    clearReview = false
+    clearReview = false,
+    journal = false
   ): Promise<Card> {
-    const card = await this.db.update.cardSchedule(id, schedule, clearReview);
+    const card = await this.db.update.cardSchedule(id, schedule, clearReview, journal ? { at: Date.now() } : undefined);
     if (card === undefined) throw new Error(`There is no card with the id ${id}`);
     return card;
   }
@@ -440,6 +443,20 @@ export class CoreService {
     if (!done) throw new Error(`There is no card with the id ${id}`);
   }
 
+  /** how many lines of the review log are in the window `from <= at < to` (all of them when not given) */
+  public async reviewCount(window?: { from: number; to: number }): Promise<number> {
+    return await this.db.get.reviewCount(window);
+  }
+
+  /**
+   * Clear the review log (`clearlog`): the lines in the window, or all. Only the log: the schedules and the counters of
+   * the cards (laps, fails, maxReached, review, round, born) and the directories stay as they are
+   * @returns how many lines were removed
+   */
+  public async clearReviewLog(window?: { from: number; to: number }): Promise<number> {
+    return await this.db.remove.reviewLog(window);
+  }
+
   /**
    * The lines of the review log of the cards, in the order they happened
    * @param since only the lines from this moment on (ms)
@@ -456,9 +473,10 @@ export class CoreService {
   public async rescheduleMany(
     ids: string[],
     schedule: { next: number; prev: number },
-    clearReview = false
+    clearReview = false,
+    journal = false
   ): Promise<number> {
-    return await this.db.update.cardsSchedule(ids, schedule, clearReview);
+    return await this.db.update.cardsSchedule(ids, schedule, clearReview, journal ? { at: Date.now() } : undefined);
   }
 
   /**

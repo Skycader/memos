@@ -254,12 +254,16 @@ index, no upgrade needed: a missing value is "inherit"); it goes through `export
 
 ### Review log, leeches and the order of the sides
 
-**Review log.** Everything that happens to a card in `ask` is a line of the `review` table (Dexie version 4; indexed by
-`card` and `at`): `kind` (`right`, `same`, `wrong`, `fail` for /nullify, `postpone`), `at`, the `rest` the card got (0 when
-it got none) and `tip` (a tip was used before it). The line is written in the **same
+**Review log.** Everything that happens to a card in `ask` is a line of the `review` table (Dexie version 6; indexed by
+`card`, `at` and the unique `uid`): `kind` (`right`, `same`, `wrong`, `fail` for /nullify, `postpone`, `manual` for a hand-made
+change of the schedule), `at`, the `rest` the card got (0 when it got none), `tip` (a tip was used before it), `uid` (the
+portable id: the unix ms of `at`, `-2`, `-3` on a tie) and `delta` (the signed change of the rest, `intervalAfter - intervalBefore`:
+`+2 days` for a rest of 2 days that became 4, `-30 days` for `/nullify` or `/forgot` of a card that rested 30, 0 for a wrong answer,
+`/postpone` and a right answer of `ask -r`; `edit <id> next:` / `prev:` and `null` write a `manual` line with the change).
+`stats` sums the deltas (income, expense, net) and shows the `balance`; a `manual` line is not an attempt. The line is written in the **same
 transaction** as the schedule and the counters of the card (`CoreService.record`), a wrong answer and a postponing are
 lines of their own (`logReview`). Removing a card or a directory removes the lines of its cards. The log only grows:
-there is no command to edit it, and `null` does not touch it. `laps`, `fails` and `maxReached` on the card are its short summary.
+there is no command to edit it; `null` and `edit next:`/`prev:` only add a `manual` line, and `clearlog` (see [exchange.md](exchange.md)) removes lines (all, older than 30 days, or a window) without touching the counters. `laps`, `fails` and `maxReached` on the card are its short summary.
 
 **`stats [path]`** reads the log of the cards under the path and prints a table for `today` (since midnight), `7 days` and
 `all`: right, wrong, fail, accuracy, postponed, and how many answers were given after a tip (columns `period right wrong fail accuracy postponed tip`). An attempt is

@@ -11,8 +11,9 @@ balance, and the chips show the signed result.
 ### Requirement: Signed delta in the review journal
 Every review journal line SHALL carry a signed `delta = intervalAfter - intervalBefore` where
 `interval = next - prev`. A right answer in `ask` SHALL have the actual growth (smaller with a
-tip or a `maxInterval` cap); `/same` SHALL use the schedule it writes (a card due 10 days ago
-and answered 20 days after `prev` gives `+20 days`); `/nullify`, `/forgot`, a fail in `ask -r`
+tip or a `maxInterval` cap); `/same` SHALL use the schedule it writes (old rest 10 days,
+answered 20 days after `prev`: new rest 20 days -> delta `+10 days`; a right answer would write
+new rest 40 days -> delta `+30 days`); `/nullify`, `/forgot`, a fail in `ask -r`
 and `null <card|dir>` SHALL have `0 - intervalBefore` (a loss); a manual `edit next:` /
 `prev:` SHALL be a `manual` line with the actual signed change; `/postpone`, a wrong answer and
 a right answer in `ask -r` SHALL have delta 0. No separate table is created: the journal is the

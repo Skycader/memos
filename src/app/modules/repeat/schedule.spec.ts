@@ -1,5 +1,6 @@
 import {
   DAY,
+  deltaOf,
   formatSpan,
   GROWTH_WITH_TIP,
   HOUR,
@@ -16,6 +17,7 @@ import {
   planRound,
   progressOf,
   sidePairs,
+  signedSpan,
   similarity,
   postpone,
   same,
@@ -284,5 +286,46 @@ describe('schedule', () => {
     expect(mask('Un chien')).toBe('U_ c____');
     expect(mask('A')).toBe('A');
     expect(mask('a-b, 12!')).toBe('a-b, 1_!');
+  });
+});
+
+describe('points (deltaOf)', () => {
+  const T = 1000000000000;
+  /** a card with a rest of 2 days that is answered exactly when it is due: the age is 2 days */
+  const two = { prev: T - 2 * DAY, next: T, spec: { status: [] } as any };
+
+  it('a right answer after the rest of 2 days makes it 4: +2 days', () => {
+    expect(deltaOf(two, succeed(T, two))).toBe(2 * DAY);
+  });
+
+  it('a tip earns less: growth 1.5 on 2 days is +1 day', () => {
+    expect(deltaOf(two, succeed(T, two, true))).toBe(DAY);
+  });
+
+  it('maxInterval cuts the gain', () => {
+    const capped = { ...two, spec: { status: [], maxInterval: 3 * DAY } as any };
+    expect(deltaOf(capped, succeed(T, capped))).toBe(DAY);
+  });
+
+  it('/same keeps the rest as the age: a card due 10 days ago and answered 20 days after prev is +20 days, a right answer +40', () => {
+    const late = { prev: T - 20 * DAY, next: T - 10 * DAY, spec: { status: [] } as any };
+    expect(deltaOf(late, same(T, late))).toBe(10 * DAY);
+    expect(intervalOf(same(T, late))).toBe(20 * DAY);
+    expect(intervalOf(succeed(T, late))).toBe(40 * DAY);
+  });
+
+  it('a start over loses the whole rest: 30 days is -30 days', () => {
+    const month = { prev: T - 30 * DAY, next: T };
+    expect(deltaOf(month, nullify(T))).toBe(-30 * DAY);
+  });
+
+  it('/postpone moves next: the rest grows, but the journal writes 0 for it', () => {
+    expect(deltaOf(two, postpone(two, HOUR))).toBe(HOUR);
+  });
+
+  it('signedSpan writes the sign and dd:hh:mm', () => {
+    expect(signedSpan(3 * HOUR + 13 * MINUTE)).toBe('+00:03:13');
+    expect(signedSpan(-30 * DAY)).toBe('-30:00:00');
+    expect(signedSpan(0)).toBe('+00:00:00');
   });
 });

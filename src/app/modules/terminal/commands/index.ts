@@ -1,5 +1,5 @@
 import { TerminalCommand } from './command';
-import { exportCommand, importCommand, seed } from './data';
+import { clearlog, exportCommand, importCommand, seed } from './data';
 import { doctor, test } from './diagnostics';
 import { edit, mkdir, mv, rm, rmdir, touch } from './edit';
 import { find, show } from './inspect';
@@ -30,6 +30,7 @@ export const COMMANDS: TerminalCommand[] = [
   status,
   exportCommand,
   importCommand,
+  clearlog,
   seed,
   help,
   clear,

@@ -1,6 +1,9 @@
 import { Injectable } from '@angular/core';
 import { Card, Directory, Review } from './db';
-import { db } from './db';
+import { db, freeUid } from './db';
+
+/** the rest of a card, ms: what `intervalOf` of repeat/schedule says, kept here so the database layer stays free of it */
+const restOf = (card: { next: number; prev: number }) => Math.max(0, card.next - card.prev);
 
 @Injectable({
   providedIn: 'root',
@@ -42,13 +45,16 @@ export class UpdateService {
   public async cardSchedule(
     id: string,
     schedule: { next?: number; prev?: number },
-    clearReview = false
+    clearReview = false,
+    journal?: { at: number }
   ): Promise<Card | undefined> {
-    return await db.transaction('rw', db.card, async () => {
+    return await db.transaction('rw', db.card, db.review, async () => {
       const card = await db.card.get(id as any);
       if (card === undefined) return undefined;
       const next = schedule.next ?? card.next;
       const prev = schedule.prev ?? card.prev;
+      /** a hand-made change of the schedule is one `manual` line of the journal, with the change of the rest (none: 0, no line) */
+      if (journal) await this.manual(id, card, { next, prev }, journal.at);
       /** `null` starts the card over: the early repeats of `ask -r` are counted from zero again */
       if (clearReview && card.spec.review !== undefined) {
         const spec = { ...card.spec };
@@ -59,6 +65,13 @@ export class UpdateService {
       await db.card.update(id as any, { next, prev });
       return { ...card, next, prev };
     });
+  }
+
+  /** the `manual` line of the journal for a card that got a new schedule by hand; nothing when the rest did not change */
+  private async manual(id: string, card: Card, after: { next: number; prev: number }, at: number): Promise<void> {
+    const delta = restOf(after) - restOf(card);
+    if (delta === 0) return;
+    await db.review.add({ card: id, at, kind: 'manual', rest: restOf(after), tip: false, delta, uid: await freeUid(at) });
   }
 
   /**
@@ -82,7 +95,11 @@ export class UpdateService {
       const { spec, schedule, review } = change({ ...before, spec: { ...before.spec } });
       const patch = { spec, ...(schedule ?? {}) };
       await db.card.update(id as any, patch);
-      if (review) await db.review.add({ ...review, card: id });
+      if (review) {
+        /** the change of the rest is counted from the schedule the card had to the one it gets */
+        const delta = review.delta ?? (schedule ? restOf(schedule) - restOf(before) : 0);
+        await db.review.add({ ...review, card: id, delta, uid: review.uid ?? (await freeUid(review.at)) });
+      }
       return { before, after: { ...before, ...patch } };
     });
   }
@@ -94,7 +111,7 @@ export class UpdateService {
   public async reviewOnly(id: string, review: Omit<Review, 'id' | 'card'>): Promise<boolean> {
     return await db.transaction('rw', db.card, db.review, async () => {
       if ((await db.card.get(id as any)) === undefined) return false;
-      await db.review.add({ ...review, card: id });
+      await db.review.add({ ...review, card: id, delta: review.delta ?? 0, uid: review.uid ?? (await freeUid(review.at)) });
       return true;
     });
   }
@@ -124,11 +141,16 @@ export class UpdateService {
   public async cardsSchedule(
     ids: string[],
     schedule: { next: number; prev: number },
-    clearReview = false
+    clearReview = false,
+    journal?: { at: number }
   ): Promise<number> {
-    return await db.transaction('rw', db.card, async () => {
+    return await db.transaction('rw', db.card, db.review, async () => {
       let written = 0;
       for (const id of ids) {
+        if (journal) {
+          const was = await db.card.get(id as any);
+          if (was) await this.manual(id, was, schedule, journal.at);
+        }
         const card = clearReview ? await db.card.get(id as any) : undefined;
         if (card?.spec.review !== undefined) {
           const spec = { ...card.spec };

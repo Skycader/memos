@@ -34,7 +34,10 @@ export interface Card {
 }
 
 /** what happened to a card in a round of repetition */
-export type ReviewKind = 'right' | 'same' | 'fail' | 'wrong' | 'postpone';
+/**
+ * `manual` is a hand-made change of the schedule (`edit next:`, `null`): it only moves the journal (delta), it is not an attempt
+ */
+export type ReviewKind = 'right' | 'same' | 'fail' | 'wrong' | 'postpone' | 'manual';
 
 /**
  * One line of the review log: something that happened to a card while it was asked. The log only
@@ -53,6 +56,16 @@ export interface Review {
   rest: number;
   /** a tip was used before the answer */
   tip: boolean;
+  /**
+   * The portable unique id of the line (v6, unique index): the unix ms of `at`, with `-2`, `-3` ... if that is taken. Every
+   * writer sets it; the upgrade to v6 gives it to the old lines. It is what `import` of a journal deduplicates by
+   */
+  uid?: string;
+  /**
+   * The change of the rest of the card, ms: intervalAfter - intervalBefore (interval = next - prev). Negative is a loss;
+   * 0 for what does not move the rest (wrong, postpone, a right answer of `ask -r`). Not indexed; none means 0
+   */
+  delta?: number;
 }
 
 export class AppDB extends Dexie {
@@ -97,10 +110,41 @@ export class AppDB extends Dexie {
     this.version(4).stores({
       review: '++id, card, at',
     });
+
+    /**
+     * v6: the review log gets `uid`, a unique index (the portable id of a line, see freeUid) and `delta` (not indexed).
+     * The upgrade fills both for the lines that are there: uid = the time of the line, `-2`, `-3` ... when two share it,
+     * delta = 0 (the old log does not know the rests). v4 above is never edited
+     */
+    this.version(6)
+      .stores({ review: '++id, card, at, &uid' })
+      .upgrade(async (tx) => {
+        const taken = new Set<string>();
+        await tx
+          .table('review')
+          .toCollection()
+          .modify((line: Review) => {
+            let uid = String(line.at);
+            for (let n = 2; taken.has(uid); n++) uid = `${line.at}-${n}`;
+            taken.add(uid);
+            line.uid = uid;
+            line.delta = 0;
+          });
+      });
   }
 }
 
 export const db = new AppDB();
+
+/**
+ * A uid nobody has yet for a line made at `at`: the unix ms as a string, `<at>-2`, `<at>-3` ... when it is taken.
+ * Call it inside the transaction that writes the line, so nothing can take it in between
+ */
+export async function freeUid(at: number, database: AppDB = db): Promise<string> {
+  let uid = String(at);
+  for (let n = 2; (await database.review.where('uid').equals(uid).count()) > 0; n++) uid = `${at}-${n}`;
+  return uid;
+}
 
 /**
  * Erase everything and leave an empty, open database behind.

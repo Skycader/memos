@@ -54,6 +54,15 @@ context: |
   indexed (no Dexie version). It is a top-level field, so the CSV got a `born` cell in the `dir` row
   after the priority: version 5 is written, 1 to 5 are read (older files: no born, never invented);
   merging into an existing directory keeps its born. Not shown in ls/find, not in `edit`.
+  REVIEW LOG (Dexie v6, v4 is never edited): `review: '++id, card, at, &uid'`. Review gets `uid` (the unix ms of `at`, `-2`, `-3` if taken: db.freeUid, set by
+  every writer, the upgrade fills the old rows) and `delta` (intervalAfter - intervalBefore, ms, not indexed; none = 0); ReviewKind has `manual` (edit next:/prev:
+  and null write it through CoreService.reschedule(..., journal = true); it is no attempt: stats, calendar and status ignore it as a review). deltaOf / signedSpan
+  live in repeat/schedule.ts: right/same = the real change, /nullify /forgot fail = -intervalBefore, /postpone, wrong and the auditor's right = 0. The chips of ask show
+  the signed delta (green +dd:hh:mm, red -dd:hh:mm, no animation). stats: columns income | expense | net (repeat/stats.ts Period.income/expense/net) and a `balance:` line =
+  sum of intervalOf of the cards (the same as status totalPower, counted from the cards, never from the log). CSV version 6: `review,<uid>,<cardKey>,<at>,<kind>,<rest>,<tip>,<delta>`,
+  1 to 6 are read (old rows: no uid -> generated on import, delta 0); a v6 file with no dir/card rows is a journal (ReadFile.logOnly): its card keys are card ids.
+  `export [--no-log|--log-only] [--range:D[:D]]`, `import` of a journal (dedupe by uid, skip rows of missing cards, malformed = refuse all), `clearlog [--last-month|--range:D[:D]]`
+  (confirm word `clear`, only db.review, never a card/spec). Windows are exchange/window.ts (half open from <= at < to; MONTH = 30 days; --last-month clears OLDER than MONTH).
   `rm -rf <title or id>` (also -fr, -r) is exactly `rmdir` (one shared function in commands/edit.ts);
   plain `rm <id>` removes a card only, and a flag never removes a card.
   `ls` lists only the cards that lie in the directory (the root has none); `ls -r` / `--recursive` lists the cards of the whole

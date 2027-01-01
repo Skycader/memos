@@ -1,6 +1,8 @@
 import { Card, Directory } from '../../database/services/db';
 import {
   ageOf,
+  deltaOf,
+  intervalOf,
   DEFAULT_POSTPONE,
   formatSpan,
   mask,
@@ -11,6 +13,7 @@ import {
   planRound,
   postpone,
   same,
+  signedSpan,
   similarity,
   succeed,
 } from '../../repeat/schedule';
@@ -19,7 +22,7 @@ import { LEECH_TAG } from '../../repeat/meta';
 import { dueOrder, parseQueue, queueTable } from '../../repeat/queue';
 import { ASK_USAGE, chooseAudit, parseAsk } from '../../repeat/audit';
 import { readOption } from '../../core/models/options';
-import { percent, periods } from '../../repeat/stats';
+import { percent, periods, pointsText } from '../../repeat/stats';
 import { CALENDAR_HINT, calendarChart, calendarView, parseStatsArgs } from '../../repeat/calendar';
 import { renderStatus, statusOf } from '../../repeat/status';
 import { generationsOf, parseStatus, renderFull } from '../../repeat/generations';
@@ -54,6 +57,22 @@ const AUDIT_HELP = [
   '  /help             this list',
   '  /exit             leave (exit, done and Esc too)',
 ].join('\n');
+
+/**
+ * The chips of a right answer: the green success chip and the points earned, `+03:13:44` (green), or lost, `-03:13:44` (red,
+ * /same after a long wait can be shorter than the rest before). No animation
+ */
+function gainChips(delta: number): Chip[] {
+  return [
+    { text: 'success', kind: 'ok', icon: 'check' },
+    { text: signedSpan(delta), kind: delta < 0 ? 'err' : 'ok' },
+  ];
+}
+
+/** the chip of a start over: the rest that was lost, `-30:00:00`, red */
+function lossChip(before: Card, after: Card): Chip {
+  return { text: `-${formatSpan(intervalOf(before) - intervalOf(after))}`, kind: 'err' };
+}
 
 /**
  * What the screen shows of a card: the sides that are shown, the field to type, the directory,
@@ -163,11 +182,9 @@ async function askOne(
         const answer = card.contents[round.answer];
         if (matches(line, answer)) {
           if (audit) return await confirm(at, how);
+          const was = card;
           card = await ctx.core.record(card.id, 'right', succeed(at, card, tip), { ...how, kind: 'right' });
-          ctx.chips([
-            { text: 'success', kind: 'ok', icon: 'check' },
-            { text: formatSpan(card.next - at), kind: 'time' },
-          ]);
+          ctx.chips(gainChips(deltaOf(was, card)));
           return { leave: false, result: 'right', misses };
         }
         /** only said: the schedule stays, the card stays, and the right answer is not shown */
@@ -200,8 +217,10 @@ async function askOne(
       } else if (name === '/nullify' || name === '/forgot') {
         /** the rest is lost down to zero: that is a fail, one line of the log (`/forgot` is the same fail) */
         const wasLeech = card.spec.tags?.includes(LEECH_TAG) ?? false;
+        const lost = card;
         card = await ctx.core.record(card.id, 'fail', nullify(at), { ...how, kind: 'fail' });
         ctx.out('Started over: the card is due at once');
+        ctx.chips([lossChip(lost, card)]);
         /** /forgot reminds: the right answer, whole, never cut */
         if (name === '/forgot') ctx.out(`Answer: ${card.contents[round.answer]}`);
         /** said once, when the tag is given: the card stays in the queue */
@@ -218,11 +237,9 @@ async function askOne(
         return { leave: false, result: 'moved', misses };
       } else if (name === '/same') {
         if (audit) return await confirm(at, how);
+        const was = card;
         card = await ctx.core.record(card.id, 'right', same(at, card), { ...how, kind: 'same' });
-        ctx.chips([
-          { text: 'success', kind: 'ok', icon: 'check' },
-          { text: formatSpan(card.next - at), kind: 'time' },
-        ]);
+        ctx.chips(gainChips(deltaOf(was, card)));
         return { leave: false, result: 'moved', misses };
       } else {
         ctx.err(`No such command of the mode: ${command} (type /help)`);
@@ -313,7 +330,7 @@ export const nullifyCommand: TerminalCommand = {
     const now = Date.now();
 
     if (kind === 'card') {
-      await ctx.core.reschedule(id, nullify(now), true);
+      await ctx.core.reschedule(id, nullify(now), true, true);
       ctx.out(`Nullified card ${id}`);
       return;
     }
@@ -335,7 +352,7 @@ export const nullifyCommand: TerminalCommand = {
       ctx.out('Cancelled: nothing was changed');
       return;
     }
-    const done = await ctx.core.rescheduleMany(cards, nullify(now), true);
+    const done = await ctx.core.rescheduleMany(cards, nullify(now), true, true);
     ctx.out(`Nullified ${done} card${done === 1 ? '' : 's'} under ${what}`);
   },
   async complete(partial, ctx, before = []) {
@@ -488,7 +505,8 @@ export const stats: TerminalCommand = {
   description: 'how the repetition went: today, 7 days, all the time; -c as bar charts',
   why:
     'Reads the review log (every answer, wrong answer and postponing of ask) and prints how many cards were ' +
-    'answered right and wrong, the share of right answers, and how many were given after a tip. ' +
+    'answered right and wrong, the share of right answers, and how many were given after a tip, and the points: ' +
+    'income (the rest earned by right answers), expense (the rest lost by starting over) and net. ' +
     'With -c it is a calendar of vertical bar charts: the days of a month, the months of a year or the hours of a day. ' +
     'Only reads: nothing is changed.',
   examples: [
@@ -507,6 +525,8 @@ export const stats: TerminalCommand = {
     'An attempt is an answer: right (also /same), wrong or a start over (/nullify); postponing is not an attempt',
     'accuracy = right / all attempts; a card answered right after two wrong answers is 1 right and 2 wrong',
     'today is since midnight, 7 days is today and the six days before it',
+    'income is the sum of what the rests grew (a right answer +03:13:44), expense is the sum of what was lost (/nullify, /forgot, null: -30:00:00), net = income - expense; a hand-made edit next: / prev: counts in them, but is not an attempt; /postpone, a wrong answer and a right one in ask -r are 0',
+    'balance is the total rest of all the cards of the path right now, the same as the total of status: it is counted from the cards, so removing a card lowers it',
     'It also says how many cards are leeches (tagged after 8 start-overs)',
     '-c (or --calendar) draws vertical bars: X is the day, the month or the hour, Y is how many were repeated, scaled to the biggest bar in steps of 1, 2, 5, 10, 20, 50 ...; a day with data is at least one block high',
     'repeated = right + wrong + fail: the answers of the review log, a card answered three times counts three; postponing is not repeated, it is only counted apart in the total line under the chart',
@@ -528,25 +548,34 @@ export const stats: TerminalCommand = {
       return;
     }
 
-    const rows = periods(log, now).map((row) => [
-      row.name,
-      String(row.right),
-      String(row.wrong),
-      String(row.fail),
-      percent(row.accuracy),
-      String(row.postponed),
-      String(row.tips),
-    ]);
+    const rows = periods(log, now).map((row) => {
+      const points = pointsText(row);
+      return [
+        row.name,
+        String(row.right),
+        String(row.wrong),
+        String(row.fail),
+        percent(row.accuracy),
+        String(row.postponed),
+        String(row.tips),
+        points.income,
+        points.expense,
+        points.net,
+      ];
+    });
     const table = renderTable(
-      ['period', 'right', 'wrong', 'fail', 'accuracy', 'postponed', 'tip'],
+      ['period', 'right', 'wrong', 'fail', 'accuracy', 'postponed', 'tip', 'income', 'expense', 'net'],
       rows,
-      ['l', 'r', 'r', 'r', 'r', 'r', 'r']
+      ['l', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r', 'r']
     );
+    /** the balance is not a period: the total power of the cards that are in the database now (the same as status) */
+    const balance = cards.reduce((sum, { card }) => sum + intervalOf(card), 0);
     const leeches = cards.filter(({ card }) => card.spec.tags?.includes(LEECH_TAG)).length;
     ctx.out(
       [
         ...table,
         '',
+        `balance: ${formatSpan(balance)} (the total rest of the ${cards.length} card${cards.length === 1 ? '' : 's'} now; removing a card lowers it)`,
         `${cards.length} card${cards.length === 1 ? '' : 's'}, ${leeches} leech${leeches === 1 ? '' : 'es'}`,
         '',
         CALENDAR_HINT,

@@ -283,7 +283,7 @@ export function yearChart(reviews: Review[], year: number): string[] {
 export function dayHours(reviews: Review[], year: number, month: number, day: number): number[] {
   const hours = new Array<number>(24).fill(0);
   for (const review of within(reviews, new Date(year, month - 1, day), new Date(year, month - 1, day + 1))) {
-    if (review.kind === 'postpone') continue;
+    if (review.kind === 'postpone' || review.kind === 'manual') continue;
     hours[new Date(review.at).getHours()]++;
   }
   return hours;

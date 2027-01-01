@@ -72,7 +72,8 @@ comes with a check in `test`.
   SM-2, FSRS and grading curves are postponed indefinitely, not on the roadmap.
 - ~~A review log (a separate `review` table)~~ (done, Dexie v4: `stats`, written together with the schedule).
   Kept for statistics and history, not for a "smart" scheduler. **Exported with `export`** (done: CSV version 3,
-  a second layer; `export --no-log` leaves it out), see [exchange.md](exchange.md).
+  a second layer; `export --no-log` leaves it out; CSV version 6: a portable `uid` and a signed `delta` per line, `export --log-only`,
+  `--range:`, the import of a journal with dedupe by `uid`, `clearlog`), see [exchange.md](exchange.md).
 - The price of a tip as a setting: for example the growth factor 2 -> 1.5
   (per directory or global).
 - The `study` command: today's queue, show the sides, answer, grade, a key for the tip.

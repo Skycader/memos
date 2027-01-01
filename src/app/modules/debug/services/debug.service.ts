@@ -1,6 +1,6 @@
 import { Injectable } from '@angular/core';
 import { CoreService } from '../../core/services/core.service';
-import { AppDB, Card, db, wipe } from '../../database/services/db';
+import { AppDB, Card, db, freeUid, wipe } from '../../database/services/db';
 import { MathService } from '../../math/services/math.service';
 import { FontService } from '../../core/services/font.service';
 import { parseCsv, toCsv } from '../../exchange/csv';
@@ -2009,6 +2009,297 @@ export class DebugService {
             (retypeLeftAfter.card.spec.fails ?? 0) === (retypeExit.card.spec.fails ?? 0) + 1,
           retypeLeft.out + retypeLeft.err
         );
+        /**
+         * POINTS JOURNAL: every line of the review log has a uid and the signed delta of the rest (intervalAfter - intervalBefore);
+         * the chips show it, stats sums it, edit next: and null write `manual` lines
+         */
+        const pjDay = 24 * 60 * MIN;
+        const pjLines = async () => (await db.review.where('card').equals(askCard.id).sortBy('id')) as any[];
+        const pjLast = async () => (await pjLines()).at(-1);
+        await due(2 * pjDay);
+        const pjRight = await ask(['chien']);
+        const pjR = await pjLast();
+        check(
+          'points: a right answer after a rest of 2 days makes it 4: delta +2 days, the green chip +02:00:00',
+          pjR?.kind === 'right' && about(pjR.delta, 2 * pjDay) && pjRight.out.includes('+02:00:00'),
+          `${JSON.stringify(pjR)} ${pjRight.out}`
+        );
+        await due(2 * pjDay);
+        const pjTip = await ask(['/tip', 'chien']);
+        check(
+          'points: a right answer after a tip earns less (growth 1.5): delta +1 day',
+          about((await pjLast())?.delta, pjDay) && pjTip.out.includes('+01:00:00'),
+          pjTip.out
+        );
+        await this.core.reschedule(askCard.id, { prev: Date.now() - 20 * pjDay, next: Date.now() - 10 * pjDay });
+        const pjSame = await ask(['/same']);
+        const pjS = await pjLast();
+        check(
+          'points: /same gives the rest the age of the card (20 days): a rest of 10 days becomes 20, delta +10 days',
+          pjS?.kind === 'same' && about(pjS.delta, 10 * pjDay) && pjSame.out.includes('+10:00:00'),
+          `${JSON.stringify(pjS)} ${pjSame.out}`
+        );
+        await due(30 * pjDay);
+        const pjNull = await ask(['/nullify']);
+        const pjN = await pjLast();
+        check(
+          'points: /nullify loses the whole rest: a rest of 30 days is delta -30 days, the red chip -30:00:00',
+          pjN?.kind === 'fail' && about(pjN.delta, -30 * pjDay) && pjNull.out.includes('-30:00:00'),
+          `${JSON.stringify(pjN)} ${pjNull.out}`
+        );
+        await due(30 * pjDay);
+        const pjForgotBefore = (await pjLines()).length;
+        const pjForgot = await ask(['/forgot', 'chien']);
+        const pjF = await pjLines();
+        check(
+          'points: /forgot is the same loss, once: the retype writes no second line',
+          about(pjF.at(-1).delta, -30 * pjDay) &&
+            pjF.at(-1).kind === 'fail' &&
+            pjF.length === pjForgotBefore + 1 &&
+            pjForgot.out.includes('-30:00:00'),
+          pjForgot.out
+        );
+        await due(60 * MIN);
+        await ask(['nope', '/postpone 10m']);
+        const pjTwo = (await pjLines()).slice(-2);
+        check(
+          'points: a wrong answer and /postpone have delta 0 (postpone does not count as an income)',
+          pjTwo[0].kind === 'wrong' && pjTwo[1].kind === 'postpone' && pjTwo.every((line) => line.delta === 0),
+          JSON.stringify(pjTwo)
+        );
+        await due(60 * MIN);
+        const pjEdit = await run(`edit ${askCard.id} next:+10d`);
+        const pjE = await pjLast();
+        check(
+          'points: edit next: is a manual line with the signed change of the rest (+10 days)',
+          pjEdit.err === '' && pjE?.kind === 'manual' && about(pjE.delta, 10 * pjDay),
+          `${pjEdit.err} ${JSON.stringify(pjE)}`
+        );
+        const pjBeforeNull = rest(await cardNow());
+        const pjNulled = await run(`null ${askCard.id}`);
+        const pjM = await pjLast();
+        check(
+          'points: null <card> is a manual line that loses the whole rest',
+          pjNulled.err === '' && pjM?.kind === 'manual' && about(pjM.delta, -pjBeforeNull),
+          `${pjNulled.err} ${JSON.stringify(pjM)}`
+        );
+        await this.core.reschedule(askCard.id, { prev: Date.now() - 60 * MIN, next: Date.now() + pjDay });
+        const pjShape = await cardNow();
+        await this.core.record(askCard.id, 'audit', { prev: pjShape.prev, next: pjShape.next }, { kind: 'right' });
+        check(
+          'points: a right answer of ask -r changes no schedule: delta 0',
+          (await pjLast())?.kind === 'right' && (await pjLast())?.delta === 0
+        );
+        const pjAll = await pjLines();
+        check(
+          'points: every line has its own uid (the unix ms of the event, -2, -3 on a tie) and a numeric delta',
+          pjAll.length > 5 &&
+            pjAll.every((line) => typeof line.uid === 'string' && /^\d+(-\d+)?$/.test(line.uid) && typeof line.delta === 'number') &&
+            new Set(pjAll.map((line) => line.uid)).size === pjAll.length,
+          JSON.stringify(pjAll.slice(-2))
+        );
+        const pjStats = (await run('stats AskDir')).out;
+        check(
+          'stats: income, expense and net columns, and the balance line = the total rest of the cards',
+          /^period\s+right\s+wrong\s+fail\s+accuracy\s+postponed\s+tip\s+income\s+expense\s+net$/m.test(pjStats) &&
+            /^balance: \d+:\d\d:\d\d /m.test(pjStats) &&
+            /^all\s.*\+\d+:\d\d:\d\d\s+-\d+:\d\d:\d\d\s+[+-]\d+:\d\d:\d\d$/m.test(pjStats),
+          pjStats
+        );
+
+        /**
+         * JOURNAL FILES: export --log-only / --range, import of a journal with dedupe by uid, clearlog. The lines of this test are
+         * made in the far future, so that no real line of the user's log can be inside their window
+         */
+        const jxFrom = Date.now() + 1000 * pjDay;
+        const jxWindow = { from: jxFrom, to: Infinity };
+        const jxHead = ['memos', '6', 'journal', '2026-12-26T00:00:00.000Z'];
+        const jxLine = (n: number, card = askCard.id, extra: string[] = ['right', '5', '0', '7']) => [
+          'review',
+          `jx-${n}`,
+          card,
+          String(jxFrom + n),
+          ...extra,
+        ];
+        const jxFile = toCsv([jxHead, ['reviews'], jxLine(1), jxLine(2), jxLine(3, 'zzzz')]);
+        const jxSpec = JSON.stringify((await cardNow()).spec);
+        const jxDry = await this.exchange.importCsv(jxFile, true);
+        check(
+          'import journal: --dry-run counts the lines and writes none',
+          jxDry.logOnly && jxDry.reviewsAdded === 2 && (await this.core.reviewCount(jxWindow)) === 0,
+          JSON.stringify(jxDry)
+        );
+        const jxIn = await this.exchange.importCsv(jxFile);
+        check(
+          'import journal: a log-only file attaches the lines to the cards by id, a line of a missing card is skipped and counted',
+          jxIn.logOnly &&
+            jxIn.reviewsAdded === 2 &&
+            jxIn.reviewsSkipped === 1 &&
+            jxIn.reviewsDuplicate === 0 &&
+            jxIn.cardsAdded === 0 &&
+            jxIn.dirsCreated === 0 &&
+            (await this.core.reviewCount(jxWindow)) === 2 &&
+            (await db.review.where('uid').equals('jx-1').first())?.delta === 7,
+          JSON.stringify(jxIn)
+        );
+        const jxAgain = await this.exchange.importCsv(jxFile);
+        check(
+          'import journal: the same file twice adds nothing, the repeated lines are counted as duplicates',
+          jxAgain.reviewsAdded === 0 && jxAgain.reviewsDuplicate === 2 && (await this.core.reviewCount(jxWindow)) === 2,
+          JSON.stringify(jxAgain)
+        );
+        const jxBadRows: [string, string[][]][] = [
+          ['a bad delta', [['reviews'], jxLine(8), jxLine(9, askCard.id, ['right', '5', '0', 'x'])]],
+          ['a line of version 5 in a version 6 file', [['reviews'], jxLine(8), ['review', askCard.id, String(jxFrom + 9), 'right', '5', '0']]],
+          ['a bad kind', [['reviews'], jxLine(8), jxLine(9, askCard.id, ['great', '5', '0', '0'])]],
+          ['a dir row in a journal of cards', [['reviews'], jxLine(8), ['dir', 'd1', 'X', '', '', '', 'Q']]],
+        ];
+        const jxAccepted: string[] = [];
+        for (const [name, rows] of jxBadRows) {
+          try {
+            await this.exchange.importCsv(toCsv([jxHead, ...rows]));
+            jxAccepted.push(name);
+          } catch {
+            /** expected */
+          }
+        }
+        check(
+          'import journal: a malformed journal refuses the whole file, its good lines are not written either',
+          jxAccepted.length === 0 && (await this.core.reviewCount(jxWindow)) === 2,
+          `accepted: ${jxAccepted.join(', ')}`
+        );
+        const jxTwice = await this.exchange.importCsv(toCsv([jxHead, ['reviews'], jxLine(8), jxLine(8)]), true);
+        check(
+          'import journal: a merged file that repeats a line is not refused: the second copy is a duplicate',
+          jxTwice.reviewsAdded === 1 && jxTwice.reviewsDuplicate === 1 && (await this.core.reviewCount(jxWindow)) === 2,
+          JSON.stringify(jxTwice)
+        );
+        const jxOut = await this.exchange.exportCsv({ logOnly: true, window: jxWindow });
+        const jxRows = parseCsv(jxOut.text);
+        check(
+          'export --log-only: the memos row (version 6) and the journal, no dir and no card rows, the key of a card is its id',
+          jxRows[0][0] === 'memos' &&
+            jxRows[0][1] === '6' &&
+            jxRows.slice(1).every((row) => row[0] === 'reviews' || row[0] === 'review') &&
+            jxOut.reviews === 2 &&
+            jxOut.dirs === 0 &&
+            jxOut.cards === 0 &&
+            jxRows.filter((row) => row[0] === 'review').every((row) => row[2] === askCard.id && row.length === 8),
+          JSON.stringify(jxRows)
+        );
+        const jxNarrow = await this.exchange.exportCsv({ logOnly: true, window: { from: jxFrom + 2, to: Infinity } });
+        const jxBoth = await this.exchange.exportCsv({ window: { from: jxFrom + 2, to: Infinity } });
+        const jxNone = await this.exchange.exportCsv({ log: false, window: jxWindow });
+        check(
+          'export --range: the window limits the journal only (a bare export has the whole deck), --no-log has no journal',
+          jxNarrow.reviews === 1 &&
+            jxBoth.reviews === 1 &&
+            jxBoth.cards > 0 &&
+            jxNone.reviews === 0 &&
+            !parseCsv(jxNone.text).some((row) => row[0] === 'reviews'),
+          `${jxNarrow.reviews} ${jxBoth.reviews} ${jxNone.reviews}`
+        );
+        const jxEmpty = await this.exchange.exportCsv({ logOnly: true, window: { from: jxFrom + 10 * pjDay, to: Infinity } });
+        check(
+          'export --log-only: an empty window is a file with the memos row only, no reviews marker',
+          jxEmpty.reviews === 0 && parseCsv(jxEmpty.text).length === 1,
+          jxEmpty.text
+        );
+        const jxModes = [
+          (await run('export --no-log --log-only')).err,
+          (await run('export --no-log --range:30')).err,
+          (await run('export --log-only --range:60:30')).err,
+          (await run('export --log-only --range:0')).err,
+          (await run('export --log-only --range')).err,
+          (await run('export --log-only --range:1:2:3')).err,
+          (await run('export --range=30')).err,
+          (await run('export --log-only --log-only x')).err,
+        ];
+        check(
+          'export: --no-log with --log-only or --range, and a bad --range, are usage errors that write nothing',
+          jxModes.every((err) => err !== '') &&
+            jxModes[0].includes('exclude') &&
+            jxModes[1].includes('--no-log') &&
+            jxModes[2].includes('Bad range'),
+          jxModes.join(' | ')
+        );
+        /** the round trip: export the journal, clear it (the counters of the card stay), import it back */
+        const jxCleared = await this.core.clearReviewLog(jxWindow);
+        check(
+          'clearlog: only the lines of the window go, the counters and the schedule of the card stay as they were',
+          jxCleared === 2 &&
+            (await this.core.reviewCount(jxWindow)) === 0 &&
+            JSON.stringify((await cardNow()).spec) === jxSpec &&
+            (await pjLines()).length === pjAll.length,
+          `${jxCleared}`
+        );
+        const jxBack = await this.exchange.importCsv(jxOut.text);
+        const jxBackAgain = await this.exchange.importCsv(jxOut.text);
+        check(
+          'journal round trip: export --log-only, clear, import restores the lines with their uid and delta; a second import adds none',
+          jxBack.reviewsAdded === 2 &&
+            jxBackAgain.reviewsAdded === 0 &&
+            jxBackAgain.reviewsDuplicate === 2 &&
+            (await db.review.where('uid').equals('jx-2').first())?.delta === 7,
+          JSON.stringify([jxBack, jxBackAgain])
+        );
+        const jxCount = (await db.review.toArray()).length;
+        const jxCancel = await shell.capture('clearlog', ['no']);
+        check(
+          'clearlog: anything but the word clear cancels, the log stays',
+          jxCancel.out.includes('Cancelled') && (await db.review.toArray()).length === jxCount && jxCancel.out.includes('clear'),
+          jxCancel.out
+        );
+        const jxUsage = [
+          (await run('clearlog --last-month --range:30')).err,
+          (await run('clearlog --range:60:30')).err,
+          (await run('clearlog --range:0')).err,
+          (await run('clearlog --range')).err,
+          (await run('clearlog --last-month:3')).err,
+          (await run('clearlog now')).err,
+        ];
+        check(
+          'clearlog: --last-month with --range, a bad range and a stray word are usage errors, nothing is cleared',
+          jxUsage.every((err) => err !== '') && jxUsage[0].includes('exclude') && (await db.review.toArray()).length === jxCount,
+          jxUsage.join(' | ')
+        );
+        /**
+         * --last-month and --range are never run for real here (they would delete lines of the user's log): the confirmation
+         * says how many lines it would delete, and that number is compared with the count made here by hand, at the edges
+         */
+        const jxNow = Date.now();
+        const jxMonth = await db.review.filter((line) => line.at < jxNow - 30 * pjDay).count();
+        const jxRange = await db.review.filter((line) => line.at >= jxNow - 60 * pjDay && line.at < jxNow - 30 * pjDay).count();
+        const jxRecent = await db.review.filter((line) => line.at >= jxNow - 30 * pjDay).count();
+        const jxQ1 = await shell.capture('clearlog --last-month', ['no']);
+        const jxQ2 = await shell.capture('clearlog --range:30:60', ['no']);
+        const jxQ3 = await shell.capture('clearlog --range:30', ['no']);
+        const askedFor = (text: string, count: number) =>
+          count === 0 ? text.includes('Nothing to clear') : text.includes(`deletes ${count} review line`) && text.includes('Cancelled');
+        check(
+          'clearlog --last-month / --range: the question counts the lines older than 30 days, of the month between 60 and 30 days ago, and of the last 30 days; cancelling changes nothing',
+          askedFor(jxQ1.out, jxMonth) &&
+            askedFor(jxQ2.out, jxRange) &&
+            askedFor(jxQ3.out, jxRecent) &&
+            (await db.review.toArray()).length === jxCount,
+          `${jxMonth} ${jxRange} ${jxRecent} | ${jxQ1.out} | ${jxQ2.out} | ${jxQ3.out}`
+        );
+        await this.core.clearReviewLog(jxWindow);
+        check(
+          'clearlog: the lines of this test are gone again, the log has no line from the far future',
+          (await this.core.reviewCount(jxWindow)) === 0
+        );
+        check(
+          'tab: export completes --no-log, --log-only and --range:, clearlog --last-month and --range:',
+          (await tabOptions('export --')).join() === '--no-log,--log-only,--range:' &&
+            (await tabOptions('clearlog --')).join() === '--last-month,--range:' &&
+            (await tab('clearlog --l')) === 'clearlog --last-month' &&
+            (await tab('export --log')) === 'export --log-only',
+          `${await tabOptions('export --')} | ${await tabOptions('clearlog --')}`
+        );
+
+        /** put the card back as the scenes after expect it: due now */
+        await due(60 * MIN);
         check(
           'ask: /help lists /forgot, Tab completes it, the mode commands name it',
           (await ask(['/help', 'done'])).out.includes('/forgot') && (await run('help ask')).out.includes('/forgot'),
@@ -2853,9 +3144,9 @@ export class DebugService {
         const row = (name: string) => logStats.split('\n').find((line) => line.startsWith(name)) ?? '';
         check(
           'stats: today, 7 days and all, with right, wrong, fail, accuracy, postponed and tip, no flip column',
-          /^period\s+right\s+wrong\s+fail\s+accuracy\s+postponed\s+tip$/m.test(logStats) &&
+          /^period\s+right\s+wrong\s+fail\s+accuracy\s+postponed\s+tip\s+income\s+expense\s+net$/m.test(logStats) &&
             !logStats.includes('flip') &&
-            /^all\s+2\s+1\s+0\s+67%\s+1\s+1$/.test(row('all')) &&
+            /^all\s+2\s+1\s+0\s+67%\s+1\s+1(\s+\S+){3}$/.test(row('all')) &&
             /^today\s+2\s+1/.test(row('today')) &&
             /^7 days\s+2\s+1/.test(row('7 days')) &&
             logStats.includes('1 card, 0 leeches') &&
@@ -3307,7 +3598,7 @@ export class DebugService {
           (row) =>
             (row[0] === 'dir' && dirKeys.has(row[1])) ||
             (row[0] === 'card' && cardKeys.has(row[1])) ||
-            (row[0] === 'review' && cardKeys.has(row[1]))
+            (row[0] === 'review' && cardKeys.has(row[2]))
         );
         return own.some((row) => row[0] === 'review') ? [...own.filter((row) => row[0] !== 'review'), ['reviews'], ...own.filter((row) => row[0] === 'review')] : own;
       };
@@ -3316,7 +3607,7 @@ export class DebugService {
        * its path, a card its path and sides, a review line the card it belongs to
        */
       const canon = (rows: string[][]) => {
-        const file = readLayers([['memos', '5'], ...rows]);
+        const file = readLayers([['memos', '6'], ...rows]);
         const name = new Map<string, string>();
         file.deck.forEach((row, at) => {
           const key = file.keys[at];
@@ -3324,7 +3615,7 @@ export class DebugService {
         });
         return [
           ...file.deck.map((row) => JSON.stringify(row)),
-          ...file.reviews.map((line) => JSON.stringify(['review', name.get(line.key), line.at, line.kind, line.rest, line.tip])),
+          ...file.reviews.map((line) => JSON.stringify(['review', line.uid, name.get(line.key), line.at, line.kind, line.rest, line.tip, line.delta])),
         ]
           .sort()
           .join('\n');
@@ -3366,7 +3657,7 @@ export class DebugService {
       );
       check(
         'export: starts with the format row, no BOM',
-        exported.text.startsWith(`memos,5,${db.name},`) && !exported.text.startsWith('﻿')
+        exported.text.startsWith(`memos,6,${db.name},`) && !exported.text.startsWith('﻿')
       );
       check(
         'export: the file is named <database>-<date>.csv',
@@ -3412,7 +3703,7 @@ export class DebugService {
       );
 
       const bad: string[] = [];
-      for (const text of ['hello,world\n', 'memos,6\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
+      for (const text of ['hello,world\n', 'memos,7\n', 'memos,1\nfoo,bar\n', 'memos,1\ndir,../x,I\n', 'memos,1\ncard,a,1,2\n', 'memos,2\nfoo,bar\n', 'memos,2\ndir,../x,I,\n', 'memos,2\ndir,x,I\n', 'memos,2\ncard,a,1,2,3\n']) {
         try {
           await this.exchange.importCsv(text);
           bad.push(JSON.stringify(text));
@@ -3501,7 +3792,7 @@ export class DebugService {
         [xSecond, xNow - 1000, 'fail', 0, false],
       ];
       for (const [card, at, kind, rest, tip] of xLines)
-        await db.review.add({ card: card.id, at, kind, rest, tip });
+        await db.review.add({ card: card.id, at, kind, rest, tip, delta: 0, uid: await freeUid(at) });
       const xStats = async (ids: string[]) =>
         JSON.stringify(periods(await db.review.where('card').anyOf(ids).toArray(), xNow));
       const xIds = (await db.card.where('owner').equals(xDir).toArray()).map((card) => card.id);
@@ -3515,13 +3806,14 @@ export class DebugService {
         xRows.filter((row) => row[0] === 'reviews').length === 1 &&
           xReviews.length === 5 &&
           xOut.reviews >= 5 &&
-          xLines.every(([, at]) => xReviews.some((row) => row[2] === String(at))),
+          xLines.every(([, at]) => xReviews.some((row) => row[3] === String(at))),
         JSON.stringify(xReviews)
       );
       check(
-        'export log: review rows are sorted by time, a review names its card by a file key (not an id)',
-        xReviews.every((row, at) => at === 0 || Number(xReviews[at - 1][2]) <= Number(row[2])) &&
-          xReviews.every((row) => /^c\d+$/.test(row[1]) && !xIds.includes(row[1])) &&
+        'export log: review rows are sorted by time, a review has its uid first and names its card by a file key (not an id)',
+        xReviews.every((row, at) => at === 0 || Number(xReviews[at - 1][3]) <= Number(row[3])) &&
+          xReviews.every((row) => /^c\d+$/.test(row[2]) && !xIds.includes(row[2]) && /^\d+(-\d+)?$/.test(row[1]) && row.length === 8) &&
+          new Set(xReviews.map((row) => row[1])).size === xReviews.length &&
           xRows.filter((row) => row[0] === 'card').every((row) => /^c\d+$/.test(row[1]) && /^d\d+$/.test(row[2])),
         JSON.stringify(xRows.slice(0, 3))
       );
@@ -3651,8 +3943,8 @@ export class DebugService {
       );
       const dbRows = mine(xOut.text).filter((row) => row[0] === 'dir');
       check(
-        'dir born: the export writes it in the dir row (version 5, the cell after the priority)',
-        xOut.text.startsWith(`memos,5,`) &&
+        'dir born: the export writes it in the dir row (version 6, the cell after the priority)',
+        xOut.text.startsWith(`memos,6,`) &&
           dbRows.length >= 2 &&
           dbRows.every((row) => /^\d+$/.test(row[5])),
         JSON.stringify(dbRows.map((row) => row.slice(0, 7)))
@@ -3765,16 +4057,21 @@ export class DebugService {
       const xDeck = xRows.filter((row) => row[0] === 'dir' || row[0] === 'card');
       const xLog = xRows.filter((row) => row[0] === 'review');
       const xKey = (xDeck.find((row) => row[0] === 'card') as string[])[1];
+      /** a version 6 review row: uid, key, at, kind, rest, tip, delta */
+      const rv = (...cells: string[]) => ['review', 'bad-uid', ...cells];
       const xBad: [string, string[][]][] = [
-        ['unknown card key', [...xDeck, ['reviews'], ['review', 'c99', '1', 'right', '0', '0']]],
-        ['bad kind', [...xDeck, ['reviews'], ['review', xKey, '1', 'great', '0', '0']]],
-        ['bad time', [...xDeck, ['reviews'], ['review', xKey, '1.5', 'right', '0', '0']]],
-        ['bad rest', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', 'x', '0', 'type']]],
-        ['bad tip', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', 'yes']]],
-        ['a seventh cell in version 4', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', '0', 'type']]],
-        ['short row', [...xDeck, ['reviews'], ['review', xKey, '1']]],
+        ['unknown card key', [...xDeck, ['reviews'], rv('c99', '1', 'right', '0', '0', '0')]],
+        ['bad kind', [...xDeck, ['reviews'], rv(xKey, '1', 'great', '0', '0', '0')]],
+        ['bad time', [...xDeck, ['reviews'], rv(xKey, '1.5', 'right', '0', '0', '0')]],
+        ['bad rest', [...xDeck, ['reviews'], rv(xKey, '1', 'right', 'x', '0', '0')]],
+        ['bad tip', [...xDeck, ['reviews'], rv(xKey, '1', 'right', '0', 'yes', '0')]],
+        ['bad delta', [...xDeck, ['reviews'], rv(xKey, '1', 'right', '0', '0', 'x')]],
+        ['an empty uid', [...xDeck, ['reviews'], ['review', '', xKey, '1', 'right', '0', '0', '0']]],
+        ['a ninth cell in version 6', [...xDeck, ['reviews'], rv(xKey, '1', 'right', '0', '0', '0', 'type')]],
+        ['a version 5 row in a version 6 file', [...xDeck, ['reviews'], ['review', xKey, '1', 'right', '0', '0']]],
+        ['short row', [...xDeck, ['reviews'], ['review', 'bad-uid', xKey, '1']]],
         ['a card row after reviews', [...xDeck, ['reviews'], ...xLog.slice(0, 1), xDeck[xDeck.length - 1]]],
-        ['a good line after a bad one', [...xDeck, ['reviews'], ['review', xKey, '1', 'nope', '0', '0'], ...xLog]],
+        ['a good line after a bad one', [...xDeck, ['reviews'], rv(xKey, '1', 'nope', '0', '0', '0'), ...xLog]],
         ['reviews twice', [...xDeck, ['reviews'], ...xLog, ['reviews']]],
         ['a key twice', [...xDeck, xDeck[xDeck.length - 1], ['reviews'], ...xLog]],
         ['a card of an unknown directory key', [['card', 'c1', 'd99', '1', '2', '', '{"status":[[],[]]}', 'a', 'b']]],

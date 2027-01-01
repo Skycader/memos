@@ -47,9 +47,9 @@ describe('layers: writing', () => {
     );
     expect(rows).toEqual([
       ['reviews'],
-      ['review', 'c1', '1766576400123', 'wrong', '0', '1'],
-      ['review', 'c2', '1766576400123', 'right', '1000', '0'],
-      ['review', 'c1', '1766576400999', 'right', '1000', '0'],
+      ['review', '1766576400123', 'c1', '1766576400123', 'wrong', '0', '1', '0'],
+      ['review', '1766576400123', 'c2', '1766576400123', 'right', '1000', '0', '0'],
+      ['review', '1766576400999', 'c1', '1766576400999', 'right', '1000', '0', '0'],
     ]);
   });
 });
@@ -57,9 +57,9 @@ describe('layers: writing', () => {
 describe('layers: directory born (version 5)', () => {
   const read5 = (...rows: string[][]) => readLayers(parseCsv(toCsv([HEAD5, ...rows])));
 
-  it('the version written is 5 and 1 to 5 are readable', () => {
-    expect(VERSION).toBe('5');
-    expect(READABLE).toEqual(['1', '2', '3', '4', '5']);
+  it('the version written is 6 and 1 to 6 are readable', () => {
+    expect(VERSION).toBe('6');
+    expect(READABLE).toEqual(['1', '2', '3', '4', '5', '6']);
   });
 
   it('version 5: a dir row has the born cell after the priority, it stays in its place', () => {
@@ -104,7 +104,7 @@ describe('layers: reading', () => {
     const file = read(...DECK, ['reviews'], ['review', 'c2', '10', 'fail', '0', '0']);
     expect(file.deck[1]).toEqual(['card', 'French', '1', '2', '', '{"status":[[],[]]}', 'Un chat', 'A cat']);
     expect(file.keys).toEqual(['d1', 'c1', 'd2', 'c2']);
-    expect(file.reviews).toEqual([{ key: 'c2', at: 10, kind: 'fail', rest: 0, tip: false }]);
+    expect(file.reviews).toEqual([{ key: 'c2', at: 10, kind: 'fail', rest: 0, tip: false, delta: 0 }]);
   });
 
   it('a file without the reviews marker has no history', () => {
@@ -130,7 +130,7 @@ describe('layers: reading', () => {
 
   it('refuses a wrong file, an unknown version, a bad row', () => {
     expect(() => readLayers([['hello']])).toThrowError(/Not a Memos CSV/);
-    expect(() => readLayers([['memos', '6']])).toThrowError(/Unsupported version/);
+    expect(() => readLayers([['memos', '7']])).toThrowError(/Unsupported version/);
     expect(() => read(['dir', 'd1', '../x', 'I', ''])).toThrowError(/bad directory path/);
     expect(() => read(['foo', 'bar'])).toThrowError(/unknown kind of record/);
   });
@@ -150,6 +150,7 @@ describe('layers: reading', () => {
     expect(bad(['review', 'c1', '1', 'right', 'x', '0'])).toThrowError(/bad rest/);
     expect(bad(['review', 'c1', '1', 'right', '0', '2'])).toThrowError(/tip/);
     expect(bad(['review', 'c1', '1', 'right', '0', '0', 'type'])).toThrowError(/needs a card key/);
+    expect(bad(['review', 'c1', '1', 'right', '0', '0', 'type', 'x'])).toThrowError(/needs a card key/);
     expect(bad(['review', 'c1', '1'])).toThrowError(/needs a card key/);
     expect(bad(DECK[1])).toThrowError(/only review records/);
     expect(() => read(...DECK, ['reviews'], ['reviews'])).toThrowError(/twice/);
@@ -162,7 +163,7 @@ describe('layers: reading', () => {
   });
 
   it('version 4 writes six cells and has no mode; version 3 is read, its seventh cell is ignored', () => {
-    expect(reviewRows([line(1, 'zzzz', 5)], new Map([['zzzz', 'c1']]))[1]).toEqual(['review', 'c1', '5', 'right', '1000', '0']);
+    expect(reviewRows([line(1, 'zzzz', 5)], new Map([['zzzz', 'c1']]))[1]).toEqual(['review', '5', 'c1', '5', 'right', '1000', '0', '0']);
     const three = readLayers([
       ['memos', '3'],
       ...DECK,
@@ -171,12 +172,69 @@ describe('layers: reading', () => {
       ['review', 'c2', '11', 'right', '5', '0', 'type'],
     ]);
     expect(three.reviews).toEqual([
-      { key: 'c2', at: 10, kind: 'fail', rest: 0, tip: true },
-      { key: 'c2', at: 11, kind: 'right', rest: 5, tip: false },
+      { key: 'c2', at: 10, kind: 'fail', rest: 0, tip: true, delta: 0 },
+      { key: 'c2', at: 11, kind: 'right', rest: 5, tip: false, delta: 0 },
     ]);
     expect('mode' in three.reviews[0]).toBeFalse();
     expect(() => readLayers([['memos', '3'], ...DECK, ['reviews'], ['review', 'c2', '10', 'fail', '0', '1']])).toThrowError(
       /needs a card key/
     );
+  });
+});
+
+describe('layers: version 6 (uid, delta, manual, journal only)', () => {
+  const HEAD6 = ['memos', '6', 'memos', '2026-12-26T00:00:00.000Z'];
+  const read6 = (...rows: string[][]) => readLayers(parseCsv(toCsv([HEAD6, ...rows])));
+
+  it('writes the uid first, then the key, and the signed delta last; a line without a uid gets its time', () => {
+    const rows = reviewRows(
+      [
+        line(1, 'zzzz', 7, { uid: '7', delta: -3600000, kind: 'fail', rest: 0 }),
+        line(2, 'zzzz', 7, { uid: '7-2', delta: 86400000 }),
+        line(3, 'zzzz', 9, { kind: 'manual', uid: '9', delta: 5 }),
+      ],
+      new Map([['zzzz', 'c1']])
+    );
+    expect(rows.slice(1)).toEqual([
+      ['review', '7', 'c1', '7', 'fail', '0', '0', '-3600000'],
+      ['review', '7-2', 'c1', '7', 'right', '1000', '0', '86400000'],
+      ['review', '9', 'c1', '9', 'manual', '1000', '0', '5'],
+    ]);
+  });
+
+  it('reads uid and delta, and the kind manual', () => {
+    const file = read6(...DECK, ['reviews'], ['review', 'u1', 'c2', '10', 'manual', '5', '0', '-42']);
+    expect(file.reviews).toEqual([{ key: 'c2', at: 10, kind: 'manual', rest: 5, tip: false, uid: 'u1', delta: -42 }]);
+    expect(file.logOnly).toBeFalse();
+  });
+
+  it('a version 6 file with no deck is a journal: its keys are not checked against the file', () => {
+    const file = read6(['reviews'], ['review', 'u1', 'ab12', '10', 'right', '5', '0', '3']);
+    expect(file.logOnly).toBeTrue();
+    expect(file.deck).toEqual([]);
+    expect(file.reviews[0].key).toBe('ab12');
+    expect(read6().logOnly).toBeTrue();
+  });
+
+  it('a file with a deck must name its cards by keys of the file', () => {
+    expect(() => read6(...DECK, ['reviews'], ['review', 'u1', 'ab12', '10', 'right', '5', '0', '3'])).toThrowError(/card key/);
+  });
+
+  it('refuses a bad uid, delta or the wrong number of cells, the whole file', () => {
+    const bad = (row: string[]) => () => read6(['reviews'], row);
+    expect(bad(['review', '', 'a', '1', 'right', '0', '0', '0'])).toThrowError(/uid/);
+    expect(bad(['review', 'a b', 'a', '1', 'right', '0', '0', '0'])).toThrowError(/uid/);
+    expect(bad(['review', 'u', 'a', '1', 'right', '0', '0', 'x'])).toThrowError(/bad delta/);
+    expect(bad(['review', 'u', 'a', '1', 'right', '0', '0', '1.5'])).toThrowError(/bad delta/);
+    expect(bad(['review', 'a', '1', 'right', '0', '0'])).toThrowError(/needs a uid/);
+    expect(bad(['review', 'u', '', '1', 'right', '0', '0', '0'])).toThrowError(/card key/);
+    expect(bad(['review', 'u', 'a', '1', 'jump', '0', '0', '0'])).toThrowError(/unknown kind/);
+  });
+
+  it('files of version 5 and older have no uid and delta 0', () => {
+    const five = readLayers(parseCsv(toCsv([HEAD5, ['dir', 'd1', 'A', '', '', 'Q'], ['card', 'c1', 'd1', '1', '2', '', '{}', 'x'], ['reviews'], ['review', 'c1', '3', 'right', '9', '0']])));
+    expect(five.reviews).toEqual([{ key: 'c1', at: 3, kind: 'right', rest: 9, tip: false, delta: 0 }]);
+    expect(five.reviews[0].uid).toBeUndefined();
+    expect(five.logOnly).toBeFalse();
   });
 });

@@ -1,8 +1,9 @@
 import { Injectable } from '@angular/core';
-import { Card, db, Directory } from '../database/services/db';
+import { Card, db, Directory, freeUid } from '../database/services/db';
 import { MathService } from '../math/services/math.service';
 import { parseCsv, toCsv } from './csv';
 import { FORMAT, VERSION, fileKey, readLayers, reviewRows } from './layers';
+import { inWindow, LogWindow, WHOLE } from './window';
 
 export interface ExportResult {
   text: string;
@@ -25,8 +26,12 @@ export interface ImportReport {
   cardsSkipped: number;
   /** lines of the review log added */
   reviewsAdded: number;
-  /** lines of the review log of the cards that were skipped as already there */
+  /** lines of the review log of the cards that were skipped as already there (a journal file: their card is missing) */
   reviewsSkipped: number;
+  /** lines of a journal file that were already in the database (same uid) */
+  reviewsDuplicate: number;
+  /** the file is a journal alone (`export --log-only`) */
+  logOnly: boolean;
   warnings: string[];
 }
 
@@ -45,17 +50,18 @@ export class ExchangeService {
    * The layout is described in docs/exchange.md
    *
    * Layer 1, the deck:
-   *   memos,5,<database>,<time>                                                       format row
+   *   memos,6,<database>,<time>                                                       format row
    *   dir,<key>,<path>,<icon>,<priority>,<born>,<field>,...                           a directory
    *   card,<key>,<dir key>,<next>,<prev>,<priority>,<spec as JSON>,<side>,...         a card, with its progress
    * Layer 2, the history (only when there are lines and `export` is not `--no-log`):
    *   reviews
-   *   review,<card key>,<at>,<kind>,<rest>,<tip>                                      a line of the review log
+   *   review,<uid>,<card key>,<at>,<kind>,<rest>,<tip>,<delta>                        a line of the review log
+   * `export --log-only` has no deck: only the memos row, `reviews` and the review rows, the card key is the id of the card
    *
    * <key> is local to the file (d1, c1, ...), never an id of the database.
    * <priority> is empty when it is not set (inherited). <born> is the birth of the directory, unix ms,
    * empty when it has none. Files of version 1 and 2 are read too (no keys, no history), version 3
-   * (its review rows have a seventh cell, `mode`, that is ignored) and version 4 (no `born` cell).
+   * (its review rows have a seventh cell, `mode`, that is ignored), version 4 (no `born` cell) and 5 (no uid, no delta).
    *
    * <path> is the directory with / between names (French/Verbs). A title can not contain /,
    * so a path is never ambiguous.
@@ -75,13 +81,34 @@ export class ExchangeService {
    * The whole current database, as CSV text. Directories go depth first, sorted by title,
    * so the same data always gives the same file (up to the time in the first row)
    * @param options.log write the review log as the second layer (default), false is `export --no-log`
+   * @param options.logOnly the journal alone, no deck (`export --log-only`): the card key of a line is the id of its card
+   * @param options.window only the lines of the review log inside it (the deck is whole)
    */
-  public async exportCsv(options: { log?: boolean } = {}): Promise<ExportResult> {
-    const withLog = options.log !== false;
+  public async exportCsv(
+    options: { log?: boolean; logOnly?: boolean; window?: LogWindow } = {}
+  ): Promise<ExportResult> {
+    const withLog = options.log !== false || options.logOnly === true;
+    const window = options.window ?? WHOLE;
     return await db.transaction('r', db.directory, db.card, db.review, async () => {
+      if (options.logOnly) {
+        const lines = (await db.review.toArray()).filter((line) => inWindow(line.at, window));
+        /** the key of a card is its id; the lines of a card that is gone are not written (nobody could take them back) */
+        const ids = new Set((await db.card.toCollection().primaryKeys()) as unknown as string[]);
+        const keyOf = new Map<string, string>(lines.filter((line) => ids.has(line.card)).map((line) => [line.card, line.card]));
+        const history = reviewRows(lines, keyOf);
+        return {
+          text: toCsv([[FORMAT, VERSION, db.name, new Date().toISOString()], ...history]),
+          dirs: 0,
+          cards: 0,
+          reviews: Math.max(0, history.length - 1),
+          rootCards: 0,
+          hangingDirs: 0,
+          hangingCards: 0,
+        };
+      }
       const dirs = await db.directory.toArray();
       const cards = await db.card.toArray();
-      const log = withLog ? await db.review.toArray() : [];
+      const log = withLog ? (await db.review.toArray()).filter((line) => inWindow(line.at, window)) : [];
       /** card id -> its key in the file */
       const keyOf = new Map<string, string>();
       const children = new Map<string, Directory[]>();
@@ -155,6 +182,8 @@ export class ExchangeService {
       cardsSkipped: 0,
       reviewsAdded: 0,
       reviewsSkipped: 0,
+      reviewsDuplicate: 0,
+      logOnly: file.logOnly,
       warnings: [],
     };
     let rootCards = 0;
@@ -273,12 +302,27 @@ export class ExchangeService {
           report.cardsAdded++;
         }
 
-        /** layer 2: the lines of a card that was added go with it, new id, the rest verbatim */
+        /**
+         * layer 2: the lines of a card that was added go with it, new id, the rest verbatim.
+         * A journal file (no deck) names cards of the database by id: a line whose uid is there is a duplicate, a line
+         * of a card that is not there is skipped; the rest is added as it is, with its uid and delta
+         */
         for (const line of file.reviews) {
-          const card = added.get(line.key);
+          const card = file.logOnly
+            ? (await db.card.get(line.key as any))?.id
+            : added.get(line.key);
           if (card === undefined) {
             report.reviewsSkipped++;
             continue;
+          }
+          let uid = line.uid;
+          if (uid !== undefined && (await db.review.where('uid').equals(uid).count()) > 0) {
+            /** a journal: the same line, already here. A deck: a new card with an old uid gets one of its own */
+            if (file.logOnly) {
+              report.reviewsDuplicate++;
+              continue;
+            }
+            uid = undefined;
           }
           await db.review.add({
             card,
@@ -286,6 +330,9 @@ export class ExchangeService {
             kind: line.kind,
             rest: line.rest,
             tip: line.tip,
+            delta: line.delta,
+            /** an old file has no uid: the time of the line, and the id of the new card when two share it (see freeUid) */
+            uid: uid ?? (await freeUid(line.at)),
           });
           report.reviewsAdded++;
         }
@@ -315,6 +362,15 @@ export class ExchangeService {
         `${report.dirsMerged} merged; ${report.cardsAdded} card${report.cardsAdded === 1 ? '' : 's'} added, ` +
         `${report.cardsSkipped} skipped (already there)`,
     ];
+    if (report.logOnly) {
+      /** a journal file: no deck, so nothing about directories and cards */
+      return [
+        `${dryRun ? 'Would import' : 'Imported'} the journal: ${report.reviewsAdded} review line${report.reviewsAdded === 1 ? '' : 's'} added, ` +
+          `${report.reviewsDuplicate} skipped (already there, same uid), ` +
+          `${report.reviewsSkipped} skipped (their card is not in the database)`,
+        ...(dryRun ? ['Dry run: nothing was written'] : []),
+      ].join('\n');
+    }
     if (report.reviewsAdded + report.reviewsSkipped > 0)
       lines.push(
         `${dryRun ? 'Would import' : 'Imported'} ${report.reviewsAdded} review line${report.reviewsAdded === 1 ? '' : 's'}, ` +

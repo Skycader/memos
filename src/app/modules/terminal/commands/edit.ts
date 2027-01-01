@@ -184,10 +184,16 @@ export const edit: TerminalCommand = {
 
       if (times.next !== undefined || times.prev !== undefined) {
         const was = (await ctx.core.card(id))!;
-        const card = await ctx.core.reschedule(id, {
-          next: times.next === undefined ? undefined : now + times.next,
-          prev: times.prev === undefined ? undefined : now + times.prev,
-        });
+        /** a hand-made change of the schedule is a `manual` line of the review log (the change of the rest) */
+        const card = await ctx.core.reschedule(
+          id,
+          {
+            next: times.next === undefined ? undefined : now + times.next,
+            prev: times.prev === undefined ? undefined : now + times.prev,
+          },
+          false,
+          true
+        );
         if (times.next !== undefined)
           lines.push(`  next: ${formatTime(was.next)} -> ${formatTime(card.next)}`);
         if (times.prev !== undefined)

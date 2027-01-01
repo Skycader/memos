@@ -6,20 +6,26 @@ import { Review, ReviewKind } from '../database/services/db';
  *
  *   layer 1, the deck:    memos / dir / card rows, with file-local keys (version 3)
  *   layer 2, the history: the single-cell `reviews` row, then `review` rows
+ *
+ * Version 6 has a `uid` (the portable id of the line) and a `delta` in a review row:
+ *   review,<uid>,<card key>,<at>,<kind>,<rest>,<tip>,<delta>
+ * A version 6 file without any dir / card row is a journal only (`export --log-only`): the card key of a review row
+ * is then the id of the card in the database it was made in
  */
 
 /** the first cell of the first row, and the version of the layout of the file */
 export const FORMAT = 'memos';
-export const VERSION = '5';
+export const VERSION = '6';
 /**
  * the layouts that can be read: 1 has no priority cells, 1 and 2 have no keys and no history,
  * 3 has a seventh cell `mode` in its review rows (read and ignored: there is one mode now),
- * 1 to 4 have no `born` cell in a directory row (5 has it, after the priority)
+ * 1 to 4 have no `born` cell in a directory row (5 has it, after the priority),
+ * 1 to 5 have no `uid` and no `delta` in a review row (6 has them)
  */
-export const READABLE = ['1', '2', '3', '4', '5'];
+export const READABLE = ['1', '2', '3', '4', '5', '6'];
 /** the row that opens the second layer */
 export const REVIEWS = 'reviews';
-export const KINDS: ReviewKind[] = ['right', 'same', 'wrong', 'fail', 'postpone'];
+export const KINDS: ReviewKind[] = ['right', 'same', 'wrong', 'fail', 'postpone', 'manual'];
 
 /** one line of the history as it stands in a file: the card is named by its file-local key */
 export interface ReviewLine {
@@ -28,6 +34,10 @@ export interface ReviewLine {
   kind: ReviewKind;
   rest: number;
   tip: boolean;
+  /** the portable id; none in a file older than version 6: the import makes one */
+  uid?: string;
+  /** the change of the rest, ms; 0 in a file older than version 6 */
+  delta: number;
 }
 
 export interface ReadFile {
@@ -43,6 +53,8 @@ export interface ReadFile {
   keys: (string | undefined)[];
   /** layer 2, in the order of the file */
   reviews: ReviewLine[];
+  /** a version 6 file with no deck: the journal alone, its card keys are ids of cards of the database */
+  logOnly: boolean;
 }
 
 /** the file-local key of the n-th directory (d1, d2, ...) or card (c1, c2, ...) */
@@ -63,11 +75,13 @@ export function reviewRows(reviews: Review[], keyOf: Map<string, string>): strin
     [REVIEWS],
     ...lines.map((line) => [
       'review',
+      line.uid ?? String(line.at),
       keyOf.get(line.card) as string,
       String(line.at),
       line.kind,
       String(line.rest),
       line.tip ? '1' : '0',
+      String(line.delta ?? 0),
     ]),
   ];
 }
@@ -77,22 +91,40 @@ export function pathIsValid(path: string): boolean {
   return path !== '' && path.split('/').every((title) => title !== '' && title !== '.' && title !== '..');
 }
 
-/** one `review` row; the values are kept as they are written, only checked */
-function readReview(row: string[], where: string, cards: Set<string>, version: string): ReviewLine {
+/**
+ * one `review` row; the values are kept as they are written, only checked. The card key is checked against the file
+ * by the caller (a journal-only file names cards of the database)
+ */
+function readReview(row: string[], where: string, version: string): ReviewLine {
   if (row[0] !== 'review')
     throw new Error(`${where}: after "${REVIEWS}" only review records are allowed, not "${row[0]}"`);
-  /** version 3 had a seventh cell, the mode: it is not read any more, but it may be there */
-  if (row.length !== (version === '3' ? 7 : 6))
-    throw new Error(`${where}: a review needs a card key, at, kind, rest and tip`);
-  const [, key, at, kind, rest, tip] = row;
-  if (!cards.has(key)) throw new Error(`${where}: the card key "${key}" is not in the file`);
+  /** version 3 had a seventh cell, the mode: it is not read any more, but it may be there; version 6 has a uid and a delta */
+  const six = version === '6';
+  if (row.length !== (six ? 8 : version === '3' ? 7 : 6))
+    throw new Error(
+      `${where}: a review needs ${six ? 'a uid, ' : ''}a card key, at, kind, rest, tip${six ? ' and delta' : ''}`
+    );
+  const [, ...cells] = row;
+  const [uid, key, at, kind, rest, tip, delta] = six ? cells : ['', ...cells];
+  if (six && (uid === '' || /\s/.test(uid))) throw new Error(`${where}: the uid is empty or has a space`);
+  if (key === '') throw new Error(`${where}: the card key is empty`);
   if (!/^\d+$/.test(at) || !Number.isSafeInteger(Number(at)))
     throw new Error(`${where}: bad time "${at}", a whole number of milliseconds is needed`);
   if (!KINDS.includes(kind as ReviewKind)) throw new Error(`${where}: unknown kind of review "${kind}"`);
   if (!/^-?\d+$/.test(rest) || !Number.isSafeInteger(Number(rest)))
     throw new Error(`${where}: bad rest "${rest}", a whole number of milliseconds is needed`);
   if (tip !== '0' && tip !== '1') throw new Error(`${where}: the tip is 0 or 1, not "${tip}"`);
-  return { key, at: Number(at), kind: kind as ReviewKind, rest: Number(rest), tip: tip === '1' };
+  if (six && (!/^-?\d+$/.test(delta) || !Number.isSafeInteger(Number(delta))))
+    throw new Error(`${where}: bad delta "${delta}", a whole number of milliseconds is needed`);
+  return {
+    key,
+    at: Number(at),
+    kind: kind as ReviewKind,
+    rest: Number(rest),
+    tip: tip === '1',
+    ...(six ? { uid } : {}),
+    delta: six ? Number(delta) : 0,
+  };
 }
 
 /**
@@ -108,14 +140,16 @@ export function readLayers(rows: string[][]): ReadFile {
   if (!READABLE.includes(head[1])) throw new Error(`Unsupported version of the file: "${head[1]}"`);
   /** a file of version 1 has no priority cells: the rows are widened, so the rest sees one layout */
   const old = head[1] === '1';
-  const keyed = head[1] === '3' || head[1] === '4' || head[1] === '5';
-  /** only version 5 has the `born` cell of a directory, right after the priority */
-  const hasBorn = head[1] === '5';
+  const keyed = ['3', '4', '5', '6'].includes(head[1]);
+  /** versions 5 and 6 have the `born` cell of a directory, right after the priority */
+  const hasBorn = head[1] === '5' || head[1] === '6';
   /** a directory row [dir, path, icon, priority, ...rest] in the one layout: with the born cell */
   const withBorn = (row: string[]): string[] =>
     hasBorn ? row : [...row.slice(0, 4), '', ...row.slice(4)];
 
-  const result: ReadFile = { deck: [], keys: [], reviews: [] };
+  const result: ReadFile = { deck: [], keys: [], reviews: [], logOnly: false };
+  /** where each line of the history stands, for the errors that are found after the whole file is read */
+  const places: string[] = [];
   /** directory key -> path; the keys of a file are all different */
   const dirs = new Map<string, string>();
   const cards = new Set<string>();
@@ -137,7 +171,8 @@ export function readLayers(rows: string[][]): ReadFile {
       return;
     }
     if (inLog) {
-      result.reviews.push(readReview(row, where, cards, head[1]));
+      result.reviews.push(readReview(row, where, head[1]));
+      places.push(where);
       return;
     }
 
@@ -184,6 +219,12 @@ export function readLayers(rows: string[][]): ReadFile {
       throw new Error(`${where}: unknown kind of record "${row[0]}"`);
     }
   });
+  /** a version 6 file with no deck at all is a journal: its keys are ids of cards of the database, checked by the import */
+  result.logOnly = head[1] === '6' && result.deck.length === 0;
+  if (!result.logOnly)
+    result.reviews.forEach((line, at) => {
+      if (!cards.has(line.key)) throw new Error(`${places[at]}: the card key "${line.key}" is not in the file`);
+    });
   return result;
 }
 
