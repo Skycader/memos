@@ -107,6 +107,16 @@ export class TerminalComponent {
    * · anything else: no hint
    * The rest is always gray
    */
+  /** the sign of a signed span (`+03:13:44`, `-30:00:00`): it gets a small CSS gap after it, not a full space */
+  public chipSign(text: string): string {
+    return /^[+-]\d/.test(text) ? text[0] : '';
+  }
+
+  /** the chip text without its sign (the whole text when it has none) */
+  public chipRest(text: string): string {
+    return this.chipSign(text) ? text.slice(1) : text;
+  }
+
   public get hint(): { rest: string; kind: 'abort' | 'word' } | null {
     /** a card: the empty input tells which field to type, or (after /forgot) the whole answer to type back */
     if (this.shell.card) return this.input === '' ? { rest: this.shell.card.hint ?? this.shell.card.want, kind: 'abort' } : null;

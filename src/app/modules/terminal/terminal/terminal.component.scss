@@ -191,6 +191,11 @@
     color: var(--fg);
   }
 
+  /* the sign of a signed span is a touch apart from the time, not a full monospace space */
+  .chip-sign {
+    margin-right: 0.16em;
+  }
+
   /* the card of the repetition mode */
   .chip-field {
     font-weight: bold;

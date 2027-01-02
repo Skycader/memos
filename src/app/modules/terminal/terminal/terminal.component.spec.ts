@@ -58,6 +58,31 @@ describe('TerminalComponent', () => {
     });
   });
 
+  describe('signed chips', () => {
+    it('the sign of +03:13:44 gets its own span, the copied text stays whole', () => {
+      component.lines = [
+        {
+          kind: 'chips',
+          text: 'success +03:13:44',
+          chips: [
+            { text: 'success', kind: 'ok', icon: 'check' },
+            { text: '+03:13:44', kind: 'ok' },
+          ],
+        },
+      ];
+      fixture.detectChanges();
+      const texts = fixture.nativeElement.querySelectorAll('.chips-row .chip-text') as NodeListOf<HTMLElement>;
+      expect(texts[0].querySelector('.chip-sign')).toBeNull();
+      expect(texts[0].textContent).toBe('success');
+      expect(texts[1].querySelector('.chip-sign')?.textContent).toBe('+');
+      expect(texts[1].textContent).toBe('+03:13:44');
+      expect(component.chipSign('-30:00:00')).toBe('-');
+      expect(component.chipRest('-30:00:00')).toBe('30:00:00');
+      expect(component.chipSign('a-b')).toBe('');
+      expect(component.chipRest('a-b')).toBe('a-b');
+    });
+  });
+
   describe('the path in the prompt', () => {
     const dir = (id: string, icon: string, title: string): Directory => ({ id, owner: '/', icon, title, fields: [] });
     const chips = () =>
